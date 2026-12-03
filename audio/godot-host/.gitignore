@@ -1,0 +1,12 @@
+# M095 godot-host — build outputs + volatile project state (generated-
+# locally law: binaries and reports never commit; the sources do).
+godot-cpp
+project/bin/
+project/reports/
+project/.godot/
+build/
+.sconsign.dblite
+*.os
+*.uid
+__pycache__/
+*.pyc

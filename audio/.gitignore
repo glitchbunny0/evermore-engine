@@ -1,0 +1,10 @@
+# build outputs (receipts live outside the repo; data never commits)
+*.o
+*.a
+selftest
+boot_run
+parity_run
+tools/boot_run
+tools/parity_run
+state_probe
+replay_dbg

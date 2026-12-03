@@ -1,0 +1,84 @@
+#!/usr/bin/env python
+# M095 — SConstruct for the soe-audio GDExtension (godot-cpp 4.x).
+#
+# Consumes the M090 audio module WITHOUT modifying it: the module's own
+# sources (the exact list from ../Makefile, apu/ + spc700/ + host/) are
+# compiled here with -fPIC because ../libsoe_audio.a is built non-PIC
+# (the M090 Makefile serves static receipt binaries). The module sources
+# are READ (never written); flags mirror the M090 Makefile law
+# (-std=c++17, -fno-strict-aliasing) plus PIC. FINDING (D3, mirrored in
+# ../docs/apu-port-hooks.md): "links this static lib" (M090 Makefile
+# comment) is achievable only after the module gains a PIC flavor; until
+# then this build compiles the same unmodified sources PIC-side.
+#
+# Build:
+#   scons platform=linux target=template_debug arch=x86_64 use_static_cpp=no
+# (use_static_cpp=no: this host has no libstdc++.a — Fedora ships only
+# the .so; noted in the mission receipts, not a source change.)
+# Requires GODOT_CPP_PATH (default: ./godot-cpp, a gitignored symlink to
+# a godot-cpp 4.x checkout) with its static lib already built.
+#
+# port-117 (web): `godot_cpp_dir=<dir>` names the godot-cpp tree to build
+# against (default ./godot-cpp). build.sh --web points it at a PRIVATE copy
+# (rsync of the checkout without bin/ and objects) so the web build's
+# godot-cpp products never land in the shared checkout; the desktop build
+# keeps ./godot-cpp.
+
+import os
+
+env = SConscript(os.path.join(ARGUMENTS.get("godot_cpp_dir", "godot-cpp"), "SConstruct"))
+
+env.Append(CPPPATH=["src/", "../"])
+env.Append(CXXFLAGS=["-fno-strict-aliasing"])
+
+# the M090 module sources, exactly ../Makefile's list — compiled PIC for
+# the shared-object link (see header note). The embedded bsnes core files
+# are consumed read-only (GPL posture law: no modification, provenance in
+# register_types.cpp + ../README.md).
+MODULE_SRCS = [
+    "../host/soe_audio.cpp",
+    "../apu/smp.cpp",
+    "../apu/memory.cpp",
+    "../apu/io.cpp",
+    "../apu/timing.cpp",
+    "../apu/serialization.cpp",
+    "../apu/dsp.cpp",
+    "../apu/SPC_DSP.cpp",
+    "../apu/dsp_serialization.cpp",
+    "../spc700/spc700.cpp",
+]
+
+mod_env = env.Clone()
+mod_env.Append(CXXFLAGS=["-fPIC", "-w"])  # upstream bsnes code is not warning-clean
+
+# duplicate=0: compile IN PLACE (no source copies in godot-host/ — the
+# module tree stays the single copy of every bsnes core file; the .os
+# objects land beside their sources inside ../audio/, gitignored by
+# audio/.gitignore's *.o rule extended below for *.os).
+mod_env["duplicate"] = 0
+
+# port-117: the object name carries platform/target/threads so a web build
+# (scons platform=web ...) and the desktop build keep separate objects under
+# #build/ instead of clobbering each other on every switch.
+obj_tag = "%s-%s-%s" % (env["platform"], env["target"], ARGUMENTS.get("threads", "yes"))
+
+mod_objs = []
+for src in MODULE_SRCS:
+    # compile the module sources IN PLACE (duplicate=0 semantics — no
+    # copies of any bsnes core file) and emit the .os under #build/
+    # (godot-host/build/, gitignored) so the module tree stays clean.
+    name = obj_tag + "_" + src.replace("../", "").replace("/", "_") + ".os"
+    mod_objs.append(mod_env.SharedObject("#build/" + name, src))
+
+suffix = env["suffix"]
+if env["platform"] == "windows":
+    target = "project/bin/libsoe_audio" + suffix + ".dll"
+elif env["platform"] == "macos":
+    target = "project/bin/libsoe_audio" + suffix + ".framework"
+else:
+    target = "project/bin/libsoe_audio" + suffix + ".so"
+library = env.SharedLibrary(
+    target,
+    ["src/register_types.cpp"] + mod_objs)
+
+Default(library)

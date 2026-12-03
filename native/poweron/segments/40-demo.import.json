@@ -1,0 +1,16 @@
+{
+  "importers": [
+    {
+      "name": "../42-demo/demo_provider",
+      "argv": ["{python}", "{port}/native/importer/demo_provider.py", "--rom", "{rom}", "--re-pin", "{re_pin}", "--out", "{out}"]
+    },
+    {
+      "name": "../43-scene/scene_program",
+      "argv": ["{python}", "{port}/native/importer/vm_scripts.py", "--rom", "{rom}", "--re-pin", "{re_pin}", "--out", "{out}"]
+    },
+    {
+      "name": "../43-scene/scene_tables",
+      "argv": ["{python}", "{port}/native/engine/scene/scene_import.py", "--rom", "{rom}", "--re-pin", "{re_pin}", "--out", "{out}", "--program", "{out}/../scene_program/demo_vm_scripts.json"]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# Build products, import outputs and caches never commit (the port's law).
+# Importer gen roots (the default gen root lives outside this repository;
+# a root pointed inside is ignored wholesale):
+port-gen/
+native/generated/
+*.bin
+*.raw
+# Godot caches and generated imports:
+.godot/
+*.import
+# Python bytecode:
+__pycache__/
+*.pyc
+# The built sound-chip extension (audio/godot-host/build.sh writes it):
+native/audio/bin/
+audio/godot-host/project/bin/
+audio/godot-host/build/
+audio/godot-cpp
+*.o
+*.a
+*.so
+selftest

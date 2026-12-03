@@ -1,0 +1,2 @@
+# port-086: the built SoeAudio extension (audio/godot-host/build.sh) never commits
+bin/

@@ -1,0 +1,18 @@
+; Godot project for the M095 audio host driver: ONE headless process runs
+; the embedded SPC700 core (M090 module, via the soe-audio GDExtension)
+; through the APU-port hook contract (M092, audio/docs/apu-port-hooks.md).
+
+config_version=5
+
+[application]
+
+config/name="soe-audio-godot-host"
+config/description="M095: Godot host driver for the embedded APU — boot epoch + song-join epoch parity via the M092 hook contract."
+
+[debug]
+
+gdscript/warnings/untyped_declaration=0
+
+[gdextension]
+
+soe_audio="res://soe_audio.gdextension"

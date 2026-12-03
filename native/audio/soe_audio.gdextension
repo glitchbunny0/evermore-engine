@@ -1,0 +1,19 @@
+; port-086: the SoeAudio extension (audio/godot-host, the embedded sound chip) for the native project.
+; Never auto-loaded: native/audio/loader.gd loads it at run time with GDExtensionManager.load_extension when the
+; library exists (audio/godot-host/build.sh writes it to native/audio/bin/, gitignored). Without it the port runs
+; with sound off.
+; port-117 (web): the web keys name the web side modules (audio/godot-host/build.sh --web, emscripten 4.0.20 for
+; Godot's official 4.7 dlink web templates). Inside a web export the export itself loads the library of the
+; running feature set (web.release.wasm32 with threads, web.release.wasm32.nothreads without); native/audio/web/
+; is the browser check that judges it. The debug keys name the template_debug builds (scons platform=web
+; target=template_debug); without them the loader names what is missing.
+[configuration]
+entry_symbol = "soe_audio_library_init"
+compatibility_minimum = "4.3"
+
+[libraries]
+linux.debug.x86_64 = "res://audio/bin/libsoe_audio.linux.template_debug.x86_64.so"
+web.release.wasm32 = "res://audio/bin/libsoe_audio.web.template_release.wasm32.so"
+web.debug.wasm32 = "res://audio/bin/libsoe_audio.web.template_debug.wasm32.so"
+web.release.wasm32.nothreads = "res://audio/bin/libsoe_audio.web.template_release.wasm32.nothreads.so"
+web.debug.wasm32.nothreads = "res://audio/bin/libsoe_audio.web.template_debug.wasm32.nothreads.so"

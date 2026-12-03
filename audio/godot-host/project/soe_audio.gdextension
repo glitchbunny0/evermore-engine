@@ -1,0 +1,13 @@
+[configuration]
+entry_symbol = "soe_audio_library_init"
+compatibility_minimum = "4.3"
+
+[libraries]
+linux.debug.x86_64     = "res://bin/libsoe_audio.linux.template_debug.x86_64.so"
+linux.release.x86_64   = "res://bin/libsoe_audio.linux.template_release.x86_64.so"
+linux.debug.arm64      = "res://bin/libsoe_audio.linux.template_debug.arm64.so"
+linux.release.arm64    = "res://bin/libsoe_audio.linux.template_release.arm64.so"
+macos.debug            = "res://bin/libsoe_audio.macos.template_debug.framework"
+macos.release          = "res://bin/libsoe_audio.macos.template_release.framework"
+windows.debug.x86_64   = "res://bin/libsoe_audio.windows.template_debug.x86_64.dll"
+windows.release.x86_64 = "res://bin/libsoe_audio.windows.template_release.x86_64.dll"

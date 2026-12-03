@@ -1,0 +1,5 @@
+# Generated native resources and Godot caches are build products (repo law:
+# generators commit, generated data does not).
+/generated/
+/.godot/
+*.import

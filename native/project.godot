@@ -1,0 +1,20 @@
+; Engine configuration — M372 native title project (gl_compatibility so the
+; renderer is the proven llvmpipe path under xvfb-run + opengl3).
+config_version=5
+
+[application]
+
+config/name="soe-native-title"
+run/main_scene="res://scenes/title_native.tscn"
+config/features=PackedStringArray("4.7")
+
+[display]
+
+window/size/viewport_width=256
+window/size/viewport_height=224
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
