@@ -74,6 +74,33 @@ func vmh_counter_changed(slot: int, _value: int) -> void:
 	anim_draw_counter(slot & 0xFFFF)
 
 
+## 8F:9BC6: one step of the object in dp $4C along its track (dp $4E), the object first marked walking. The entry
+## into the shared body (objpass/anim.gd anim_follow_track) that sets the walking bit.
+func vmh_follow_track_walking() -> void:
+	_track_entry = true
+	anim_follow_track(true)
+	_track_entry = false
+
+
+## 8F:9BD5: one step of the object in dp $4C along its track (dp $4E). The entry into the shared body (objpass/anim.gd
+## anim_follow_track) that leaves the walking bit as it is.
+func vmh_follow_track_step() -> void:
+	_track_entry = true
+	anim_follow_track(false)
+	_track_entry = false
+
+
+## The routines objpass/anim.gd sets aside that the track entries above run readable: 8F:A893, the object letting go
+## of its move track (routines.gd release_move_track; the track step's inactive-track arm enters it). Elsewhere, and
+## for every other routine, the set-aside stop by name stays as it was.
+var _track_entry := false
+func anim_enter_set_aside(entry: int) -> void:
+	if entry == 0x8FA893 and _track_entry:
+		vmh().release_move_track()
+		return
+	super.anim_enter_set_aside(entry)
+
+
 ## 90:CD7F: the palette request of a new object (the definition's request word) for the object in dp $4C.
 func vmh_palette_request(request: int) -> void:
 	request_palette(request & 0xFFFF, rd16(DP_CURRENT_SLOT))

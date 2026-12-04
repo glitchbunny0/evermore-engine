@@ -301,12 +301,13 @@ func picture_setup(bank: int) -> void:
 		h.mode_queue_vram(name_VRAM[i][0], name_VRAM[i][1], name_VRAM[i][2])
 
 
-## 8C:C8B9: an open title box would close first (no title-exit path leaves one: a named stop); the queue's
-## positions clear; the state keeps only its top bit.
+## 8C:C8B9: an open title box closes first (8C:C8C4: the box close 8C:B1AC on the title record, after its frame
+## wait); the queue's positions clear; the state keeps only its top bit.
 func reset_text_queue() -> void:
 	if h.get16(name_TEXT_STATE) & 0x7FFF:
-		h.stop("8C:C8C4 the open text box close before the name screen not transcribed")
-		return
+		h.text_box_close(name_TITLE_RECORD, true)
+		if stopped():
+			return
 	for cell in name_TEXT_QUEUE:
 		h.put16(cell, 0)
 	h.put16(name_TEXT_STATE, h.get16(name_TEXT_STATE) & 0x8000)
@@ -810,13 +811,31 @@ func rub_queue(tile: int, vram: int) -> void:
 	h.hud_queue_vram(((h.get16(h.text_GLYPH_ROWS & 0xFFFF) + 1) << 1) & 0xFFFF)
 
 
-## 90:CFDB: the cursor colours: row 6 of the sprite colours from 90:A8D0 (16 colours of the entry $0F01).
+## The cursor colours: row 6 of the sprite colours from 90:A8D0 (90:CFDB's colours 1 to 15).
 func load_cursor_colours() -> void:
-	var first: int = (name_PALETTE_ENTRY >> 8) & 0xFF
-	h.put16(0x26, ((name_PALETTE_SOURCE & 0xFFFF) + 2 * first) & 0xFFFF)
+	load_colours(name_PALETTE_SOURCE & 0xFFFF, name_PALETTE_ROW)
+
+
+## 90:CFDB - a bank-$90 colour record `record` to sprite colour row `row`: `entry` (high byte the first colour, low
+## byte the count; $010F at this head) names the colours; the queue cells get the source (dp $26/$28) and the CGRAM
+## index (dp $2E: row x 8 + $80 + the first colour), then 80:85FA queues twice the count in bytes. The adds keep the
+## original's carries (each shift's top bit carried into the next add).
+func load_colours(record: int, row: int, entry: int = name_PALETTE_ENTRY) -> void:
+	var first: int = (entry >> 8) & 0xFF
+	var doubled: int = first << 1
+	var source: int = (doubled & 0xFFFF) + (record & 0xFFFF) + (doubled >> 16)
+	h.put16(0x26, source & 0xFFFF)
 	h.put16(0x28, name_PALETTE_SOURCE >> 16)
-	h.put16(0x2E, ((name_PALETTE_ROW << 3) + 0x80 + first) & 0xFFFF)
-	SpriteSystem.run(h, 0x8085FA, 0, (name_PALETTE_ENTRY & 0xFF) << 1)
+	var index: int = row & 0xFFFF
+	var carry := 0
+	for shift in 3:
+		carry = (index >> 15) & 1
+		index = (index << 1) & 0xFFFF
+	index += 0x80 + carry
+	carry = index >> 16
+	index = ((index & 0xFFFF) + first + carry) & 0xFFFF
+	h.put16(0x2E, index)
+	SpriteSystem.run(h, 0x8085FA, 0, (entry & 0xFF) << 1)
 
 
 ## 90:80CE: the object's script record (90:817B), then one run of its script (90:80D2).

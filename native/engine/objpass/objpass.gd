@@ -92,6 +92,12 @@ const BOY_PALETTE_LINE := 0x000C
 const DOG_PALETTE_LINE := 0x000E
 const BOY_PALETTE_RECORD := 0x0A2F
 const DOG_PALETTE_RECORD := 0x0A79
+const PARTY_SLOT_A := 0x0F40                  # port-201: the party words naming the boy's / the dog's slot
+const PARTY_SLOT_B := 0x0F42
+const BOY_PALETTE_STAGE := 0x088A             # port-201: the staged colours of the boy's / the dog's line
+const DOG_PALETTE_STAGE := 0x08AA
+const STATUS_EFFECT_TABLE := 0x91AE13         # port-201: per status effect id: its end arm, +2 its palette bits
+const STATUS_END_RUNNING := 0x15D4            # port-201: $FFFF while a status effect's end arm runs
 const FIXED_LINE_A := 0x0006
 const FIXED_LINE_B := 0x0004
 const OBJ_BANK := 0x0002
@@ -1108,7 +1114,7 @@ func effect_scan() -> void:
 				0xDFCC:
 					bolt_effect(entry)
 				0xDEAB:
-					timed_effect(entry, ATTACK_CLASS_ANY)
+					timed_effect_any_class(entry)
 				0xDEA3:
 					timed_effect(entry, slot16(get16(SLOT), 0x0018))
 				0xDEBF:
@@ -1121,8 +1127,14 @@ func effect_scan() -> void:
 				return
 		entry += 0x002C
 
-## 90:DEAB (port-108): an effect with a timer (+$1E): spent, the record is freed (90:DE9E); else its animation
-## script runs (90:80D2), its height (+$18) and its move (90:DED8) with the attack class $40.
+## 90:DEAB (port-108): the timed effect `entry` (Y) moving with the attack class $40 (the entry pushes it before
+## the shared body, timed_effect).
+func timed_effect_any_class(entry: int) -> void:
+	timed_effect(entry, ATTACK_CLASS_ANY)
+
+## The shared body of the timed-effect arms (90:DEAB pushes the attack class $40, 90:DEA3 the current object's
+## +$18, dp $4C): an effect with a timer (+$1E): spent, the record is freed (90:DE9E); else its animation script
+## runs (90:80D2), its height (+$18) and its move (90:DED8) with that attack class.
 func timed_effect(entry: int, attack_class: int) -> void:
 	var timer := w16(get16(entry + 0x001E) - 1)
 	put16(entry + 0x001E, timer)
@@ -1932,12 +1944,12 @@ func run_handler(target: int, opcode: int, slot: int, tick_end: bool) -> void:
 			put16(SCRIPT_PTR, script_word())
 		0x908832:
 			# port-110: the palette record (script word) into the fixed line 6 (90:CE9B); the object's +$0C word := 6
-			put_slot16(slot, 0x000C, fixed_palette_line(script_word(), FIXED_LINE_A))
+			put_slot16(slot, 0x000C, fixed_palette_line_6(script_word()))
 			advance_script(2)
 		0x908848:
 			# port-110: the palette record (script word) into the fixed line 4 (90:CEB5), the object's +$0C and +$74
 			# bytes := 4 (90:CE38)
-			var line := fixed_palette_line(script_word(), FIXED_LINE_B)
+			var line := fixed_palette_line_4(script_word())
 			put8(slot + 0x000C, line)
 			put8(slot + 0x0074, line)
 			advance_script(2)
@@ -2068,15 +2080,95 @@ func party_member_falls(slot: int) -> void:
 	if slot != DOG_SLOT:
 		put16(SCENE_STATE, slot)
 
-## 91:BA16 (port-157): the object takes its own palette line back (90:CDFF), then each of its status-effect words
-## (+$46, +$4C, +$52, +$58; $FFFF: none) ends and empties. Ending a running effect (91:BA61: the effect's end arm,
-## then 91:B9F0) is not reached by any recording yet (a named stop).
+## 91:BA16 (port-157, port-201): the object takes its own palette line back (90:CDFF), then each of its
+## status-effect words (+$46, +$4C, +$52, +$58; $FFFF: none) in turn: a running effect ends (91:BA61) and the word
+## empties.
 func end_status_effects(slot: int) -> void:
 	restore_own_palette_line(slot)
 	for effect in STATUS_EFFECT_WORDS:
-		if slot16(slot, effect) != 0xFFFF:
-			stop("91:BA61 a status effect's end not transcribed")
+		var word := slot16(slot, effect)
+		if word != 0xFFFF:
+			end_status_effect(slot, word)
+			if not errors.is_empty():
+				return
+			put_slot16(slot, effect, 0xFFFF)
+
+## 91:BA61 (port-201): the status effect `word` of the object ends: dp $60 / $62 point at the object's +$48 / +$4A,
+## 7E:15D4 is $FFFF while the effect's end arm runs (the arm table 91:AE13, 4 bytes per effect id = word & $7FFF),
+## then the effect's palette bits come off the object (91:B9F0). Arms no recording reaches are named stops.
+func end_status_effect(slot: int, word: int) -> void:
+	var id := word & 0x7FFF
+	put16(0x0060, w16(slot + 0x0048))
+	put16(0x0062, w16(slot + 0x004A))
+	put16(STATUS_END_RUNNING, 0xFFFF)
+	var arm := rom16(STATUS_EFFECT_TABLE + id)
+	match arm:
+		0xB3A9:
+			end_arm_unbind(slot)
+		0xB287:
+			pass        # an arm that only returns
+		_:
+			stop("91:BA61 status effect end arm %04X not transcribed" % arm)
 			return
+	put16(STATUS_END_RUNNING, 0)
+	drop_status_palette(slot, id)
+
+## 91:B3A9 (port-201): an end arm: the object's +$14 drops bit 14 and the status effect $60 comes off its words
+## (91:B896 with the carry clear).
+func end_arm_unbind(slot: int) -> void:
+	put_slot16(slot, 0x0014, slot16(slot, 0x0014) & 0xBFFF)
+	remove_status_effect(slot, 0x0060)
+
+## The carry-clear arm of 91:B896 (port-201): the status effect `id` comes off the object. dp $12 := id, dp $02 := 0;
+## its palette bits come off first (91:B9F0); the first status-effect word holding the effect (bit 15 ignored)
+## empties ($FFFF, its two data words 0) and dp $02 counts it. Returns the carry the original leaves: set when a word
+## held it, else clear after the object takes its own palette line back (90:CDFF). The carry-set arm (91:B93C) is
+## not transcribed (no recording reaches it).
+func remove_status_effect(slot: int, id: int) -> bool:
+	put16(0x0012, id)
+	put16(0x0002, 0)
+	drop_status_palette(slot, id)
+	for effect in STATUS_EFFECT_WORDS:
+		var word := slot16(slot, effect)
+		if word != 0xFFFF and (word & 0x7FFF) == get16(0x0012):
+			put16(0x0002, w16(get16(0x0002) + 1))
+			put_slot16(slot, effect, 0xFFFF)
+			put_slot16(slot, effect + 2, 0)
+			put_slot16(slot, effect + 4, 0)
+			return true
+	restore_own_palette_line(slot)
+	return false
+
+## 91:B9F0 (port-201): a party member's palette after a status effect `id`: only for the slots the party words
+## 7E:0F40 / 7E:0F42 name, and only when the effect's palette bits (91:AE15 + id) are not 0: the bits come off the
+## member (90:C9B7), then the member takes its own palette line back (90:CDFF; dp $12 kept across it).
+func drop_status_palette(slot: int, id: int) -> void:
+	if slot != get16(PARTY_SLOT_A) and slot != get16(PARTY_SLOT_B):
+		return
+	var bits := rom16(STATUS_EFFECT_TABLE + 2 + id)
+	if bits == 0:
+		return
+	clear_palette_bits(slot, bits)
+	var kept := get16(0x0012)
+	restore_own_palette_line(slot)
+	put16(0x0012, kept)
+
+## 90:C9B7 (port-201): the palette bits `bits` come off the member's +$9A (dp $16 holds the inverted mask); when
+## none is left, +$9E clears and the member's base colours (16 words of bank $90 at its palette record word, the boy
+## 7E:0A2F for the slot 7E:0F40 names, else the dog 7E:0A79) go back into its staged palette line.
+func clear_palette_bits(slot: int, bits: int) -> void:
+	var mask := bits ^ 0xFFFF
+	put16(0x0016, mask)
+	var left := slot16(slot, 0x009A) & mask
+	put_slot16(slot, 0x009A, left)
+	if left != 0:
+		return
+	put_slot16(slot, 0x009E, 0)
+	var boy := slot == get16(PARTY_SLOT_A)
+	var source := 0x900000 + get16(BOY_PALETTE_RECORD if boy else DOG_PALETTE_RECORD)
+	var stage := BOY_PALETTE_STAGE if boy else DOG_PALETTE_STAGE
+	for k in range(0, 0x20, 2):
+		put16(stage + k, rom16(source + k))
 
 ## 90:CDFF (port-157): the object's line +$75 goes back into +$0C and +$74; a party member's own line ($0C the boy,
 ## $0E the dog) reloads the member's palette record (7E:0A2F / 7E:0A79) into the cache (90:CF5D).
@@ -2138,9 +2230,19 @@ func restart_script(slot: int, record: int) -> void:
 	put8(slot + OBJ_BANK, bank)
 	put8(slot + 0x0005, 1)
 
-## 90:CE9B / 90:CEB5 (port-110): a palette record into a fixed cache line (byte offset 6 or 4 of the record words
-## 7E:127A): loaded (90:CF5D) only when the line holds another record; before line 4 takes a new one, every listed
-## object drawn with line 4 goes back to its own line +$75 (90:CED9 / 90:CEF9). Returns the line.
+## 90:CE9B (port-110): the palette record `record` (A) into the fixed cache line 6 (fixed_palette_line). Returns 6.
+func fixed_palette_line_6(record: int) -> int:
+	return fixed_palette_line(record, FIXED_LINE_A)
+
+## 90:CEB5 (port-110): the palette record `record` (A) into the fixed cache line 4, the listed objects drawn with
+## line 4 sent back to their own lines first (fixed_palette_line). Returns 4.
+func fixed_palette_line_4(record: int) -> int:
+	return fixed_palette_line(record, FIXED_LINE_B)
+
+## The shared body of the fixed-line entries 90:CE9B (line 6) and 90:CEB5 (line 4): a palette record into a fixed
+## cache line (byte offset 6 or 4 of the record words 7E:127A): loaded (90:CF5D) only when the line holds another
+## record; before line 4 takes a new one, every listed object drawn with line 4 goes back to its own line +$75
+## (90:CED9 / 90:CEF9). Returns the line.
 func fixed_palette_line(record: int, line: int) -> int:
 	if get16(PALETTE_RECORD_WORDS + line) == record:
 		return line
@@ -2381,10 +2483,6 @@ func free_object(slot: int) -> void:
 	put16(tail + OBJ_LINK, slot)
 	put_slot16(slot, OBJ_LINK, 0)
 
-## 8F:C185: the state hook. A dead object drops its hit bits; a pending hit (+$12 bit $0400) is consumed; else the
-## damage +$76 comes off the health (floored at 0), a damage number when $0EBA bit 4 asks, the party records'
-## status bar, and a knocked object re-enters its script from its definition's hit record (+$40, 90:8124).
-## Returns the condition bit the original leaves for the animation step (its carry): the last unsigned test made.
 ## 8F:C150 (port-110): a missed blow (+$12 bit 6, set by the hit roll 8F:B99B) clears its mark; a living object
 ## that is not passive shows it: its type's miss animation set (8E:0048 + type, a scripted set, +$78 cleared), else
 ## the miss text task (90:D87B with $FFFF in colour $017F). Returns the carry it leaves (the set's, or the text's).
@@ -2401,7 +2499,10 @@ func miss_hook(slot: int, entry_bit: bool) -> bool:
 	damage_task(slot, 0xFFFF, 0x017F)
 	return true
 
-
+## 8F:C185: the state hook. A dead object drops its hit bits; a pending hit (+$12 bit $0400) is consumed; else the
+## damage +$76 comes off the health (floored at 0), a damage number when $0EBA bit 4 asks, the party records'
+## status bar, and a knocked object re-enters its script from its definition's hit record (+$40, 90:8124).
+## Returns the condition bit the original leaves for the animation step (its carry): the last unsigned test made.
 func state_hook(slot: int, entry_bit: bool) -> bool:
 	if slot16(slot, OBJ_HEALTH) == 0:
 		put_slot16(slot, OBJ_STATE, slot16(slot, OBJ_STATE) & 0xFB87)

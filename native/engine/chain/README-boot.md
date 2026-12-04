@@ -21,18 +21,20 @@ power-on code loads them.
 | 80:8034 .. 80:8196 | hardware register reset, VRAM and WRAM clear by fixed-source DMA | `boot_hardware_setup` |
 | 80:819A .. 80:81E9 | RNG seed state words from the recorded draw at 80:81C2 | `boot_seed_state` |
 | 80:857F | idle NMI hook install | `boot_idle_hook` |
-| 80:8597, 80:85D8 | frame wait (one NMI) / blank and wait | `boot_wait_frame`, `boot_blank_and_wait` |
+| 80:8597 | pending-bit acknowledgement (the bits of A cleared in $0104) | `boot_acknowledge` |
+| 80:85D8 | frame wait (one NMI) / blank and wait | `boot_wait_frame`, `boot_blank_and_wait` |
 | 80:85FA, 80:8650 | direct palette / tile transfer (display blanked) | `boot_direct_palette`, `boot_direct_tiles` |
-| 80:8860 | VRAM strip upload | inside `boot_load_splash` |
-| 80:8E99 | sprite cache and OAM reset, free lists | `boot_sprite_cache_reset` |
+| 80:8860 | VRAM strip upload | `boot_upload_strips` (the splash load runs it) |
+| 80:8E99 | sprite cache and OAM reset, free lists | `boot_sprite_lists_reset` (the power-on cache reset runs it) |
 | 80:B3CA | dispatcher glue before the first mode entry | `boot_mode_call` -> `chain_mode_entry_state` (seam) |
 | 80:B3E6 | splash PPU configuration | `boot_configure_splash` |
 | 80:B43C | splash asset load (unpack, upload) | `boot_load_splash` |
 | 80:B53C, 80:B559 | frame wait with skip-button poll / counted wait | `boot_check_skip`, the fade loop in `boot_splash` |
 | 80:B5EC | splash sequence (scroll curve, glow palette) | `boot_splash(skip_mask)`, `boot_glow_palette` |
 | 80:B761 | (an RTL: no body) | none |
-| 8C:8300 | sound driver init | `boot_sound_init` (via the `be_sound` event) |
-| 8C:9C22 | asset decompressor, format 3 (bit stream, 4 KiB ring) | `boot_decompress`, `boot_packed_word`, `boot_unpacked_byte` |
+| 8C:8300 | interrupts off before the splash | `boot_interrupts_off` |
+| 8C:830C | sound driver init | `boot_sound_init` (via the `be_sound` event) |
+| 8C:9C22 | asset decompressor, format 0 (stored words) and format 3 (bit stream, 4 KiB ring) | `boot_decompress`, `boot_stored_copy`, `boot_packed_word`, `boot_unpacked_byte` |
 | 8D:B22F | save-slot checksum | `boot_save_checksum` |
 | 8D:C663 | save-slot validity scan | `boot_check_saves` |
 

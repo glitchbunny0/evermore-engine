@@ -16,9 +16,15 @@ const Jungle = preload("res://engine/jungle/jungle.gd")
 var r                                   # the ring (ring.gd)
 var h                                   # the mode host
 
-func _init(ring) -> void:
-	r = ring
-	h = ring.h
+## built over the ring (ring.gd passes itself) or, given the mode host alone, over a fresh ring of that host (the
+## helper form the recorded-call check seats: script.new(host))
+func _init(owner) -> void:
+	var ring_script = load("res://engine/ring/ring.gd")
+	if owner.get_script() == ring_script:
+		r = owner
+	else:
+		r = ring_script.new(owner)
+	h = r.h
 
 const win_DATA_BANK := 0x80
 const win_HINT_NMI_GLYPH := 12          # the hint's glyph whose entry the frame's NMI comes at (when due)
@@ -400,7 +406,7 @@ func skills_hand_icon() -> void:
 		return
 	put(win_SCRATCH, rom16(win_ITEM_MASKS + item))
 	if not (word(rom16(win_ITEM_CELLS + item)) & word(win_SCRATCH)):
-		r.ring_stop("8D:93AD (the weapon-skill window's highlighted weapon not owned) is not brought back")
+		put(win_SKILL_ICONS_SHOWN, word(win_SKILL_ICONS_SHOWN) | 0x0010)   # 8D:93AD: not owned, the icon hidden
 		return
 	put(win_SKILL_ICONS_SHOWN, word(win_SKILL_ICONS_SHOWN) & ~0x0010)
 	r.script_record(win_SKILL_HAND_ICON, rom16(win_SKILL_ROW_SCRIPT + word(win_SKILL_ROW)))   # 90:817B
@@ -739,7 +745,7 @@ func controls_draw() -> void:
 
 ## 8D:9E06: the configuration's name box cleared (8C:B2F2), then the name of the configuration ($0B21) drawn; in
 ## the blanked draw (`drawing`) the draw's NMI point follows.
-func controls_name(caller_value: int, drawing: bool) -> void:
+func controls_name(caller_value: int, drawing := false) -> void:
 	h.text_window_fill(win_CONTROLS_NAME_RECORD, caller_value, 0x8D9E0D)   # 8C:B2F2
 	if stopped():
 		return

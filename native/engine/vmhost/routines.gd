@@ -440,6 +440,8 @@ func unpack_text(dest: int) -> void:
 		if value == 0:
 			break
 		previous = value
+	# The original walks the text pointer itself: it is left at the last byte read.
+	_w16(Cells.TEXT_PTR, pos)
 	_w16(Cells.UNPACK_SCRATCH, saved_04)
 	_w16(Cells.ARG_02, saved_02)
 	_w16(Cells.ARG_06, saved_06)
@@ -557,6 +559,7 @@ func _apply_cell_list_now(list: int) -> void:
 		while true:
 			_drain_cell_edits()
 			_begin_cell_edit(list, _r16(Cells.CELL_FRAME + list) & 0xFF)
+			_keep_cell_edit_off_screen()
 			frame = (_r8(Cells.CELL_FRAME + list) + 1) & 0xFF
 			_w8(Cells.CELL_FRAME + list, frame)
 			if frame == _r8(Cells.CELL_TARGET + list):
@@ -567,17 +570,17 @@ func _apply_cell_list_now(list: int) -> void:
 			_w8(Cells.CELL_FRAME + list, frame)
 			_drain_cell_edits()
 			_begin_cell_edit(list, _r16(Cells.CELL_FRAME + list) & 0xFF)
+			_keep_cell_edit_off_screen()
 			frame = _r8(Cells.CELL_FRAME + list)
 			if frame == _r8(Cells.CELL_TARGET + list):
 				break
 	_drain_cell_edits()
 
 
-## 90:A5D5 and 90:A3D3: prepare the map edit of one frame of a cell list: the frame's record (5 bytes per frame)
-## names the edited rectangle (column, row, and through a pointer its width and height) and the XOR data that
-## follows; the edit walks the map grid from the rectangle's corner. The column words then get $40 in their high
-## byte (start, current and end alike), which keeps every column outside the screen windows: the edit changes the
-## map without queueing any VRAM tile.
+## 90:A5D5: prepare the map edit of one frame of a cell list: the frame's record (5 bytes per frame) names the
+## edited rectangle (column, row, and through a pointer its width and height) and the XOR data that follows; the
+## edit walks the map grid from the rectangle's corner. The cell-list loop (90:A3D3) then keeps the edit off screen
+## (_keep_cell_edit_off_screen).
 func _begin_cell_edit(list: int, frame: int) -> void:
 	h.host_port_store(Cells.MULTIPLY_DB90, (frame & 0xFF) | 0x0500, 2)          # frame x 5
 	_w16(Cells.EDIT_PTR + 1, _r16(Cells.CELL_INDEX_PTR + 1))
@@ -598,6 +601,12 @@ func _begin_cell_edit(list: int, frame: int) -> void:
 	_w16(Cells.EDIT_LINE_START, grid)
 	_w16(Cells.EDIT_VRAM_ROW, (_r16(Cells.EDIT_COLUMN + 1) & 0x1F00) >> 3)
 	_w16(Cells.EDIT_FLAGS, 1)
+
+
+## The cell-list loop's step after each prepared edit: the column words get $40 in their high byte (start, current
+## and end alike), which keeps every column outside the screen windows: the edit changes the map without queueing
+## any VRAM tile.
+func _keep_cell_edit_off_screen() -> void:
 	for cell in [Cells.EDIT_COLUMN + 1, Cells.EDIT_COLUMN_START + 1, Cells.EDIT_COLUMN_END + 1]:
 		_w8(cell, 0x40)
 

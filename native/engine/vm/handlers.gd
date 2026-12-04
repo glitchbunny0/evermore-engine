@@ -796,9 +796,17 @@ static func _move_tail(vm) -> void:
 		vm.host(0x8FAA33, {"wake": 0, "mode": mode}, [0x46, 0x48, 0x4C])
 
 
-## 8C:E334: wrapped coordinate differences; the larger magnitude selects the axis (ties select vertical).
-## The first object takes the direction toward the second; opcode 71 writes the opposite into the second.
+## Opcode 71's facing (8C:E31E): the first object turns toward the second (8C:E334, _face_toward) and the second
+## takes the opposite direction.
 static func _face_pair(vm, first: int, second: int) -> void:
+	var direction := _face_toward(vm, first, second)
+	vm.wr16(second + 0x22, direction ^ 8)
+
+
+## 8C:E334: wrapped coordinate differences of the objects `first` (X) and `second` (Y) into dp $12 (x), $14 (its
+## magnitude) and $1A (y); the larger magnitude selects the axis (ties select vertical), and the first object's
+## direction (+$22) points toward the second. Returns the direction (the original leaves it in A).
+static func _face_toward(vm, first: int, second: int) -> int:
 	var dx: int = (vm.rd16(first + 0x1A) - vm.rd16(second + 0x1A)) & 0xFFFF
 	var dy: int = (vm.rd16(first + 0x1C) - vm.rd16(second + 0x1C)) & 0xFFFF
 	var ax: int = ((-dx) & 0xFFFF) if (dx & 0x8000) != 0 else dx
@@ -812,7 +820,7 @@ static func _face_pair(vm, first: int, second: int) -> void:
 	else:
 		direction = 8 if (dy & 0x8000) != 0 else 0
 	vm.wr16(first + 0x22, direction)
-	vm.wr16(second + 0x22, direction ^ 8)
+	return direction
 
 
 ## 8C:DEC4: object calls by mask (8: the slot's linked object, 1: $4E89, 2: $4F37)

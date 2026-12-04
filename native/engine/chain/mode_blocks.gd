@@ -1343,7 +1343,8 @@ func mode_create_party_member(member: Dictionary) -> void:
 		put16(cell[0], cell[1])
 
 
-## 8F:9828: the current object's path track: its own, else the first free track (owned, restarted). Returns it.
+## 8F:9828: the current object's path track: its own, else the first free track (owned, restarted). Returns it (the
+## original hands it back in X; A is left as the restart leaves it on the free-track arm).
 func mode_acquire_track() -> int:
 	var slot := get16(mode_DIRECT_PAGE_SLOT)
 	var track := get16(slot + mode_OBJ_TRACKS[0])
@@ -1536,6 +1537,14 @@ func mode_init_text_windows(bank: int) -> void:
 		mode_io(bank, mode_DMA_BANK, 0x8C, 1, 0x8CAED7)
 		mode_io(bank, mode_DMA_START, 2, 1, 0x8CAED7)
 	mode_upload_colours(bank, mode_TEXT_COLOURS, 0x0000, 8)
+	mode_page_colours_and_tiles(bank)
+	mode_fill_multiplication_rows(bank)
+	hud_upload_map()
+
+
+## 8C:AFDD - the menu page's colours (bank $C4 record of the page, colour slot 4, 8 colours) and its tiles: $A0 bytes to
+## VRAM $0B80 and $10 bytes from $60 further on to VRAM $1F40 (both queued by 80:8650), the page word re-read each time.
+func mode_page_colours_and_tiles(bank: int = mode_SYSTEM_BANK) -> void:
 	var page := get16(mode_MENU_PAGE)
 	mode_upload_colours(bank, 0xC40000 | rd16(mode_PAGE_COLOURS + page), 0x0004, 8)
 	page = get16(mode_MENU_PAGE)
@@ -1546,12 +1555,11 @@ func mode_init_text_windows(bank: int) -> void:
 	put16(mode_TRANSFER_SOURCE, (rd16(mode_PAGE_TILES + page) + 0x0060) & 0xFFFF)
 	put16(mode_TRANSFER_DEST, 0x1F40)
 	hud_queue_vram(0x0010)
-	mode_fill_multiplication_rows(bank)
-	hud_upload_map()
 
 
-## 8C:B3B2: 32 rows of the PPU product ($0FFF x 1) read back by DMA into the map buffer, $40 bytes per row.
-func mode_fill_multiplication_rows(bank: int) -> void:
+## 8C:B3B2: 32 rows of the PPU product ($0FFF x 1) read back by DMA into the map buffer, $40 bytes per row. `bank` is
+## the caller's data bank the port stores go through (the system bank $80 by default, as on every recorded call).
+func mode_fill_multiplication_rows(bank: int = mode_SYSTEM_BANK) -> void:
 	for cell in [0x02, 0x04]:
 		put16(cell, 0)
 	for cell in [0x06, 0x08]:
@@ -1593,6 +1601,7 @@ func mode_select_font(bank: int, record: int) -> void:
 	put16(mode_FONT_GLYPHS, (get16(mode_FONT_CURSOR) + rd16((bank << 16) | mode_PRODUCT_PORT)) & 0xFFFF)
 
 
+const mode_SYSTEM_BANK := 0x80
 const mode_ACTIVITY_LEVEL := 0x1078
 const mode_CAMERA_X := 0x59
 const mode_CAMERA_Y := 0x5B
@@ -1668,8 +1677,11 @@ func mode_wake_object(slot: int) -> void:
 			effect += mode_EFFECT_SLOT_SIZE
 			if effect == mode_EFFECT_SLOTS_END:
 				return
-		mode_refuse("routine_8FC4E9", "8F:C4E9")
-		return
+		# 8F:C4E9: the free effect slot cleared ($41 words), then linked both ways with the object
+		for offset in range(0, mode_EFFECT_SLOT_SIZE, 2):
+			put16(effect + offset, 0)
+		put16(effect, slot)
+		put16(slot + mode_OBJ_EFFECT, effect)
 	put16(slot + mode_OBJ_FLAGS, get16(slot + mode_OBJ_FLAGS) ^ mode_ACTIVE_FLIP)
 	move_list(get16(mode_DIRECT_PAGE_SLOT), mode_INACTIVE_NODE, mode_ACTIVE_NODE)
 	slot = get16(mode_DIRECT_PAGE_SLOT)

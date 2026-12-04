@@ -78,7 +78,8 @@ See README-registers.md for the register traffic left in this fence.
 | `8E:9A86` | `mode_init_menu_rings` | the ring menus' entries and cursor resets |
 | `8C:A17C` | (in `mode_setup`) | the window shade ramp `$7E:2000..200F` |
 | `91:CAF4` | (in `mode_setup`) | nine latch bytes `$0AD2..$0ADA` set |
-| `8C:AED7`, `8C:AFDD` | `mode_init_text_windows` | text-window buffers and VRAM slots, two fixed-word VRAM fills, colours, page tiles |
+| `8C:AED7` | `mode_init_text_windows` | text-window buffers and VRAM slots, two fixed-word VRAM fills, colours, page tiles |
+| `8C:AFDD` | `mode_page_colours_and_tiles` | the menu page's colours and tiles (the text-window set-up runs it) |
 | `8C:B3B2` | `mode_fill_multiplication_rows` | 32 DMA reads of the PPU product into the map buffer |
 | `8C:A144` | `mode_select_font` | the font record's glyph size and table |
 

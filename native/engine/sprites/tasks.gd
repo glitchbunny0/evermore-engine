@@ -171,7 +171,7 @@ func draw_task(slot: int) -> void:
 		put16(SCREEN_Y, (anchor_y - (piece_x >> 2) - rd16(CAMERA_Y) + 15) & 0xFFFF)
 		var frame_id := rd16(cell + TASK_FRAME) & 0xFF
 		put16(FRAME_POINTER, rom16(TASK_FRAME_TABLE + 2 * frame_id))
-		emit_frame(true)
+		emit_single_frame()
 		if not errors.is_empty():
 			return
 		if piece + 1 < piece_count:

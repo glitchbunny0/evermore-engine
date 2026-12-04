@@ -106,6 +106,7 @@ func boot_io(at: int, name: String, value: int, width: int = 1) -> void:
 		Rows.io(self, address, "sta", value, width)
 	store(address, value, width)
 
+## 80:857F - the idle NMI hook: the frame hook pointer ($0128, bank byte $012A) set to the bare return 80:858B.
 func boot_idle_hook() -> void:
 	boot_word("hook_hi", 0x8085)
 	boot_word("hook", 0x858B)
@@ -124,6 +125,10 @@ func boot_wait_frame() -> void:
 				stop("boot frame wait: NMI did not advance the frame")
 	if boot_read("sprite_work") != 0:
 		stop("boot sprite queue: 808F89 not transcribed")
+
+## 80:8597 - acknowledge pending bits: the bits of `bits` cleared in the pressed word $0104 (a word-wide TRB).
+func boot_acknowledge(bits: int) -> void:
+	boot_word("pressed", boot_read("pressed") & ~bits)
 
 func boot_blank_and_wait() -> void:
 	boot_wait_frame()
@@ -195,18 +200,30 @@ func boot_nmi_enable(value: int, at: int) -> void:
 	boot_byte("nmi_enable",value)
 
 func boot_sprite_cache_reset() -> void:
+	boot_sprite_lists_reset()
+
+## 80:8E99 - the sprite lists reset: boot_sprite_cache_fill (up to the jump), then 80:8F8B: the list heads and tails
+## cleared, a used list (when its head is not the empty marker) spliced back after the free list's last node, the used
+## and last markers set ($81 small, $61 large) and the budget's high byte $96.
+func boot_sprite_lists_reset() -> void:
 	boot_sprite_cache_fill()
 	for name in ["small_head","small_tail","large_head","large_tail"]:
 		boot_word(name,0)
-	if rd8(boot_wram_main+int(boot_cell.small_used)) != 0x81 or rd8(boot_wram_main+int(boot_cell.large_used)) != 0x61:
-		stop("boot sprite cache reset: nonempty used list")
-	for name in ["small_used","small_last"]:
-		wr8(boot_wram_main+int(boot_cell[name]),0x81)
-	for name in ["large_used","large_last"]:
-		wr8(boot_wram_main+int(boot_cell[name]),0x61)
+	for pool in [["small_used","small_prev","small_next","small_last",0x81],["large_used","large_prev","large_next","large_last",0x61]]:
+		var empty := int(pool[4])
+		var used := rd8(boot_wram_main+int(boot_cell[pool[0]]))
+		if used != empty:
+			var tail := rd8(boot_wram_main+int(boot_cell[pool[2]])+empty-1)
+			wr8(boot_wram_main+int(boot_cell[pool[1]])+tail,used)
+			wr8(boot_wram_main+int(boot_cell[pool[2]])+used,tail)
+			var last := rd8(boot_wram_main+int(boot_cell[pool[3]]))
+			wr8(boot_wram_main+int(boot_cell[pool[1]])+last,empty-1)
+			wr8(boot_wram_main+int(boot_cell[pool[2]])+empty-1,last)
+		wr8(boot_wram_main+int(boot_cell[pool[0]]),empty)
+		wr8(boot_wram_main+int(boot_cell[pool[3]]),empty)
 	wr8(int(boot_cell.sprite_budget)+1,0x96)
 
-## port-114: 80:8E99 up to its jump into 80:8F8B (the sprite id fills, the hidden OAM, the sprite counters and both
+## port-114: the fills of 80:8E99 up to its jump into 80:8F8B (the sprite id fills, the hidden OAM, the sprite counters and both
 ## free lists linked in order); op 99's tail runs it on the pass host, then 80:8F8B (flight.gd reset_free_lists)
 func boot_sprite_cache_fill() -> void:
 	boot_word("sprite_work",0)
@@ -270,6 +287,8 @@ func boot_check_saves() -> void:
 		boot_word("save_bit",next_bit)
 		boot_word("save_slot",boot_read("save_slot")+0x0331)
 
+## 80:B3E6 - the splash screen's PPU configuration: sprite layout, map and tile bases, BG mode 6 (shadow $010C),
+## main and sub screens, the windows cleared and the colour math.
 func boot_configure_splash() -> void:
 	for pair in [["sprite_layout",3],["bg1_map",0],["bg2_map",0],["bg3_map",8],["bg12_chr",0x44],["bg34_chr",2],["bg_mode",0x79]]:
 		boot_io(0x80B3E6,pair[0],int(pair[1]))
@@ -332,20 +351,27 @@ func boot_load_splash() -> void:
 	for word in range(0x240):
 		boot_io(0x80B4E1,"vram_data",0x2000,2)
 	boot_stage_transfer(int(boot_table.splash_strip),0x08A0)
+	boot_upload_strips(0x10,3)
+	for asset in [["splash_palette",0x200],["splash_palette2",8]]:
+		boot_stage_transfer(int(boot_table[asset[0]]),0)
+		boot_direct_palette(int(asset[1]))
+
+## 80:8860 - VRAM strips by DMA channel 0: `strips` transfers (a zero count wraps to 65536) of twice `words` bytes, the
+## doubled count kept to its low byte, from the staged source (dp $26, bank $28) to the staged VRAM word address (dp
+## $2E); per strip the source moves on by the byte count and the VRAM address by $20 words.
+func boot_upload_strips(words: int, strips: int) -> void:
+	var size := (words << 1) & 0xFF
 	boot_io(0x808860,"dma0_bank",rd8(int(boot_cell.transfer_bank)))
 	boot_io(0x808860,"dma0_mode",1)
 	boot_io(0x808860,"vram_step",0x80)
 	boot_io(0x808860,"dma0_port",0x18)
-	for strip in range(3):
-		boot_io(0x80887B,"dma0_size",0x20,2)
+	for strip in range(strips if strips != 0 else 0x10000):
+		boot_io(0x80887B,"dma0_size",size,2)
 		boot_io(0x80887B,"vram_address",boot_read("transfer_dest"),2)
 		boot_io(0x80887B,"dma0_source",boot_read("transfer_src"),2)
 		boot_io(0x80887B,"dma",1)
-		boot_word("transfer_src",boot_read("transfer_src")+0x20)
+		boot_word("transfer_src",boot_read("transfer_src")+size)
 		boot_word("transfer_dest",boot_read("transfer_dest")+0x20)
-	for asset in [["splash_palette",0x200],["splash_palette2",8]]:
-		boot_stage_transfer(int(boot_table[asset[0]]),0)
-		boot_direct_palette(int(asset[1]))
 
 func boot_check_skip() -> void:
 	boot_wait_frame()
@@ -440,6 +466,20 @@ func boot_title_mode_continuation() -> void:
 	boot_word("zone",rom16(int(boot_table.title_mode)))
 	boot_setaside_8ee4b3()
 
+## 8C:9C46: format 0 of the decompressor: (size + 1) / 2 words (a zero count wraps to 65536) from source + 3 to the
+## output (dp $3A, bank $3C), word by word with a shared index over the long pointers; dp $36 is left at source + 3.
+func boot_stored_copy(source: int) -> void:
+	var words := ((boot_read("packed_size")+1) & 0xFFFF) >> 1
+	boot_word("packed_src",boot_read("packed_src")+3)
+	var from := (source & 0xFF0000) | ((source+3) & 0xFFFF)
+	var to := boot_read("unpacked_dest") | (rd8(int(boot_cell.unpacked_bank)) << 16)
+	var index := 0
+	for word in range(words if words != 0 else 0x10000):
+		var value := rd16((from+index) & 0xFFFFFF)
+		wr8((to+index) & 0xFFFFFF,value & 0xFF)
+		wr8((to+index+1) & 0xFFFFFF,value >> 8)
+		index = (index+2) & 0xFFFF
+
 ## A stream word in the bit order used by the packed splash assets. Reads are lazy: no look-ahead cache.
 func boot_packed_word(cursor: int) -> int:
 	var base := boot_read("stream") | (boot_read("stream_bank") << 16)
@@ -458,10 +498,16 @@ func boot_unpacked_byte(value: int, literal: bool, wrapping: bool) -> void:
 		boot_word("ring",boot_dictionary_start)
 		boot_event(0x8C9CCD if literal else (0x8C9DC7 if wrapping else 0x8C9D8D))
 
+## 8C:9C22 - the asset decompressor: a format byte and a size word ($34), then format 0 (stored: the size rounded up
+## to whole words copied from after the header to the output, dp $36 left past the header) or format 3 (bit stream, 4
+## KiB ring); the formats between them are stops in the original.
 func boot_decompress() -> void:
 	var source := boot_read("packed_src") | (boot_read("packed_bank") << 16)
 	var format := rd16(source) & 0xFF
 	boot_word("packed_size",rd16(source+1))
+	if format == 0:
+		boot_stored_copy(source)
+		return
 	if format != 3:
 		stop("boot decompressor format %d not transcribed" % format)
 		return
@@ -599,12 +645,17 @@ func boot_sound_init() -> void:
 	var argument := boot_upload_program(rom16(int(boot_table.sound_program)),rom16(int(boot_table.sound_program_bank)) & 0xFF)
 	boot_init_command(2,argument)
 
+## 8C:8300 - interrupts off: SEI, then the NMI and joypad enable ($4200) and the HDMA enable ($420C) cleared.
+func boot_interrupts_off() -> void:
+	iflag(false)
+	boot_io(0x8C8300,"nmi",0)
+	boot_io(0x8C8300,"hdma",0)
+
 func boot_poweron(reset_marker: int) -> void:
 	boot_hardware_setup()
 	boot_seed_state()
 	if reset_marker == 0:
-		boot_io(0x8C8300,"nmi",0)
-		boot_io(0x8C8300,"hdma",0)
+		boot_interrupts_off()
 	else:
 		boot_send(0x1A,0,0x808207)
 		boot_send(0x1C,0x8000,0x808211)

@@ -28,11 +28,24 @@ const LARGE_NAME_BITS := 0x809478
 const LARGE_TILE_BYTES := 0x8094D8
 
 
-func emit_frame(single_entry: bool = false) -> void:
-	if single_entry:
-		wr8(ATTRIBUTE_MASK, 0xCE)
-	else:
-		wr8(ATTRIBUTE_MASK, rd8(ATTRIBUTE_MASK) & 0xFE)
+## 80:903F - the multi-entry emit: the request consumer's frame (pointer in FRAME_POINTER, position in
+## SCREEN_X/SCREEN_Y, attribute word in ATTRIBUTE_BASE) into the OAM shadow. The entry keeps the caller's
+## attribute mask and clears only its low bit, so every entry flag bit but bit 0 reaches the attribute byte.
+func emit_frame() -> void:
+	wr8(ATTRIBUTE_MASK, rd8(ATTRIBUTE_MASK) & 0xFE)
+	_emit_entries()
+
+
+## 80:9032 - the single-frame emit: the same emission with the attribute mask set to $CE, so an entry's flags
+## contribute only their flip and palette bits (the HUD, the task sprites and the single-sprite callers use it).
+func emit_single_frame() -> void:
+	wr8(ATTRIBUTE_MASK, 0xCE)
+	_emit_entries()
+
+
+# The emission both entries share: the frame's entry count, the whole-frame precheck for frames of three or more
+# entries, then the fast or the clipped entry loop.
+func _emit_entries() -> void:
 	var frame := rd8(FRAME_POINTER) | (rd8(FRAME_POINTER + 1) << 8) | (rd8(FRAME_POINTER + 2) << 16)
 	var count := rd8(frame)
 	if count == 0:

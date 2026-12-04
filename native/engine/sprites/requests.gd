@@ -91,7 +91,7 @@ func _draw_hud(frame_cell: int, position_cell: int, right: bool, attribute_cell:
 	y = (y & 0xFF00) | ((y - rd8(HUD_SCROLL)) & 0xFF)
 	put16(SCREEN_Y, y)
 	put16(ATTRIBUTE_BASE, rd16(0x7E0000 + attribute_cell) | 0x0030)
-	emit_frame(true)
+	emit_single_frame()
 
 
 func request_object(handle: int) -> void:
@@ -260,6 +260,9 @@ func rebuild_pool() -> void:
 	put16(FREE_RECORD, POOL_END)
 
 
+## 80:96BA - the request consumer: walks the request links from the consumer head in key order, skips the
+## bucket heads (negative keys) up to the pool sentinel's key $FFFE, hands each record's position, attribute word
+## and frame pointer to the multi-entry emit (80:903F), then rebuilds the free-record pool (80:9684).
 func consume_requests() -> void:
 	var node := rd16(CONSUMER_HEAD)
 	while true:
@@ -274,7 +277,7 @@ func consume_requests() -> void:
 		put16(ATTRIBUTE_BASE, rd16(0x7E0000 + node + REC_ATTR))
 		put16(FRAME_POINTER, rd16(0x7E0000 + node + REC_FRAME))
 		put16(FRAME_POINTER + 1, rd16(0x7E0000 + node + REC_FRAME_BANK))
-		emit_frame(false)
+		emit_frame()
 		if not errors.is_empty():
 			return
 		node = rd16(0x7E0000 + node + REC_NEXT)

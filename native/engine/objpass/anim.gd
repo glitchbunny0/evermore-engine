@@ -256,6 +256,12 @@ const anim_PURSUIT_CHASE := 0x1470
 const anim_PURSUIT_NEAR := 0x1472
 const anim_STATE_SEEKING := 0x0001
 const anim_STATE_PURSUING := 0x0002
+const anim_PACE_GO_ON := 0                     # the pursuit steps 8F:D1A0 decides (anim_pace_decide)
+const anim_PACE_FOLLOW_TURN := 1
+const anim_PACE_RESEEK := 2
+const anim_PACE_RUN := 3
+const anim_PACE_STEP := 4
+const anim_PACE_CHASE := 5
 const anim_DOG_RECORD := 0x4F37
 const anim_BOY_LEVEL := 0x0B0B               # the party members' alert level settings and rates
 const anim_DOG_LEVEL := 0x0B0F
@@ -1006,44 +1012,64 @@ func anim_pursue(slot: int) -> bool:
 	anim_put_word(anim_PURSUIT_NEAR, 0x0001 if short else 0x0003)
 	return anim_pace_pursuit(slot)
 
-## 8F:D1A0: pace a pursuit by the cost of the route left (8F:AABC) against the thresholds 7E:146C..1472. Seeking
-## (state 1): a route over the near cost walks on the track with the turning animation. Otherwise a route over the
-## budget gives up the track and goes back to seeking; pursuing (state 2): from the run cost on it walks, from the
-## near cost on it steps without the walking mark (a step whose entry state has bit 0 goes on); any other state
-## starts pursuing from the chase cost on (no target, track handle 0). Returns true when the caller goes on.
+## Pursuit pacing (the caller's side of 8F:D1A0, anim_pace_decide): the decided step runs. Seeking (state 1): a
+## route over the near cost walks on the track with the turning animation. Otherwise a route over the budget gives
+## up the track and goes back to seeking; pursuing (state 2): from the run cost on it walks, from the near cost on it
+## steps without the walking mark (a step whose entry state has bit 0 goes on); any other state starts pursuing from
+## the chase cost on (no target, track handle 0). Returns true when the caller goes on.
 func anim_pace_pursuit(slot: int) -> bool:
+	var decision := anim_pace_decide(slot)
+	match int(decision["step"]):
+		anim_PACE_FOLLOW_TURN:
+			anim_follow_track(true)
+			anim_set_turn_animation()
+		anim_PACE_RESEEK:
+			slot = anim_word(anim_CUR_SLOT)
+			anim_release_slot_track(slot)
+			anim_restart_on_track(slot, anim_STATE_SEEKING)
+			anim_set_turn_animation()
+		anim_PACE_RUN:
+			anim_follow_track(true)
+			anim_set_walk_animation()
+		anim_PACE_STEP:
+			anim_follow_track(false)
+			anim_set_walk_animation()
+		anim_PACE_CHASE:
+			anim_restart_on_track(anim_word(anim_CUR_SLOT), anim_STATE_PURSUING)
+			anim_set_walk_animation()
+		_:
+			return true
+	return false
+
+## 8F:D1A0: pace a pursuit by the cost of the route left (8F:AABC) against the thresholds 7E:146C..1472 and decide
+## the step (the original's RTS goes on; the other steps drop the caller's return, PLA, and run in the caller's place,
+## anim_pace_pursuit). Seeking (state 1): the near cost (7E:1472) decides: no route over it goes on (carry set), else
+## follow and turn (carry clear). Otherwise the budget (7E:146C): no route over it gives up the track (carry clear);
+## pursuing (state 2): from the run cost (7E:146E) on it runs, from the near cost on it steps unless the entry state
+## has bit 0 (both carry set), below it goes on (carry clear); any other state chases from the chase cost (7E:1470)
+## on (carry set), below it goes on (carry clear). Returns {"step": the step, "carry": the carry at the original's exit}.
+func anim_pace_decide(slot: int) -> Dictionary:
 	var state := anim_field(slot, anim_F_STATE_ID)
 	if state == anim_STATE_SEEKING:
 		var near: Array = anim_route_cost(anim_word(anim_PURSUIT_NEAR))
 		if near[1]:
-			return true
-		anim_follow_track(true)
-		anim_set_turn_animation()
-		return false
+			return {"step": anim_PACE_GO_ON, "carry": true}
+		return {"step": anim_PACE_FOLLOW_TURN, "carry": false}
 	var route: Array = anim_route_cost(anim_word(anim_PURSUIT_BUDGET))
-	slot = anim_word(anim_CUR_SLOT)
 	if not route[1]:
-		anim_release_slot_track(slot)
-		anim_restart_on_track(slot, anim_STATE_SEEKING)
-		anim_set_turn_animation()
-		return false
+		return {"step": anim_PACE_RESEEK, "carry": false}
 	var cost: int = route[0]
 	if state == anim_STATE_PURSUING:
 		if cost >= anim_word(anim_PURSUIT_RUN):
-			anim_follow_track(true)
-		elif cost >= anim_word(anim_PURSUIT_NEAR):
+			return {"step": anim_PACE_RUN, "carry": true}
+		if cost >= anim_word(anim_PURSUIT_NEAR):
 			if anim_word(anim_ENTRY_STATE) & 1:
-				return true
-			anim_follow_track(false)
-		else:
-			return true
-		anim_set_walk_animation()
-		return false
+				return {"step": anim_PACE_GO_ON, "carry": true}
+			return {"step": anim_PACE_STEP, "carry": true}
+		return {"step": anim_PACE_GO_ON, "carry": false}
 	if cost >= anim_word(anim_PURSUIT_CHASE):
-		anim_restart_on_track(slot, anim_STATE_PURSUING)
-		anim_set_walk_animation()
-		return false
-	return true
+		return {"step": anim_PACE_CHASE, "carry": true}
+	return {"step": anim_PACE_GO_ON, "carry": false}
 
 ## A new behaviour state with no target and track handle 0 in dp $4E, then a walking step along that track.
 func anim_restart_on_track(slot: int, state: int) -> void:
@@ -1337,7 +1363,7 @@ func anim_boy_leading() -> void:
 		if not (attributes & 0x8000):
 			anim_boy_alert(false)
 			return
-		carry = not anim_probe_triggers_around()
+		carry = anim_probe_triggers_around()
 		if ((attributes ^ 0x0900) & 0x0F00) == 0:
 			anim_boy_alert(carry)
 			return
@@ -1467,7 +1493,7 @@ func anim_put_action_point(slot: int) -> int:
 ## cells (/16) plus the zone's cell origin (7E:0F88 / 7E:0F8A), against the zone's trigger list (the long pointer
 ## 7E:106B, 7E:1069 bytes of 4-byte boxes: top, left, bottom, right, each followed by its script word): the first box
 ## holding the point starts that script (7E:2429 keeps the last one; the action list always starts it, 8F:ACCF).
-## Returns whether a script started (the original leaves the carry clear then, set otherwise).
+## Returns the original's carry: false when a script started (8C:D241 leaves it clear), true when none did.
 func anim_probe_triggers_around() -> bool:
 	var slot := anim_word(anim_CUR_SLOT)
 	var x := anim_field(slot, ENTITY_X)
@@ -1493,6 +1519,7 @@ func anim_probe_triggers_around() -> bool:
 
 ## 8F:AC62 (port-108): the step-trigger probe at the object's own position against the zone's step trigger list
 ## (the long pointer 7E:1066, 7E:1064 bytes): a box holding the point starts its script unless it was the last one.
+## Returns the original's carry: false when a script started, true when none did (no box, or the last one again).
 func anim_probe_step_triggers() -> bool:
 	var slot := anim_word(anim_CUR_SLOT)
 	anim_put_word(anim_PROBE_X, anim_field(slot, ENTITY_X))
@@ -1507,7 +1534,8 @@ func anim_probe_step_triggers() -> bool:
 ## 8F:AC7F: the probe point (dp $46/$48) into map cells, then the box list at `list` (dp $12 bytes) is searched: a
 ## box holds the point when top <= row < bottom and left <= column < right (8-bit compares, the row first). The
 ## first match: with `always` its script starts; otherwise only when it is not the last one started (7E:2429).
-## Returns whether a script started.
+## Returns the carry the original leaves: clear (false) when a script started (8C:D241's exit: its ROR of the shifted
+## script word moves a zero bit out), set (true) otherwise (the CPY bound test, or the CPX equal to the last one).
 func anim_scan_trigger_boxes(slot: int, list: int, always: bool) -> bool:
 	var column := ((anim_word(anim_PROBE_X) >> 4) + anim_word(anim_ZONE_CELL_X)) & 0xFFFF
 	var row := ((anim_word(anim_PROBE_Y) >> 4) + anim_word(anim_ZONE_CELL_Y)) & 0xFFFF
@@ -1521,13 +1549,13 @@ func anim_scan_trigger_boxes(slot: int, list: int, always: bool) -> bool:
 			var script := rd16(list + i + 4)
 			if not always:
 				if script == anim_word(anim_LAST_TRIGGER):
-					return false
+					return true
 				anim_put_word(anim_LAST_TRIGGER, script)
 			anim_put_action_point(slot)
 			anim_start_thread(script, slot)
-			return true
+			return false
 		i += 6
-	return false
+	return true
 
 ## 8F:D232: an object's own thread (its +$66 script) starts with the object as owner; the thread's +$09 takes `word`.
 func anim_start_object_thread(owner: int, word: int) -> void:

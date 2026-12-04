@@ -9,7 +9,7 @@ const ROUTINES := [0x8FC5B3, 0x90D800, 0x8096BA]
 ## per-address register seams into this table). The second field names where the original's caller carries the
 ## routine's input: "slot" the object/task slot in Y, "x" a byte count or list address in X, "cell" the object
 ## handle read from the OBJECT_HANDLE cell; an optional third element is a fixed argument of that routine (the
-## odd/even task step, the single/multi emit). Every entry is called as a function (no return frame).
+## odd/even task step). Every entry is called as a function (no return frame).
 const show_ENTRIES := {
 	0x8FC5B3: ["write_requests", ""],
 	0x8FC65A: ["request_object", "cell"],
@@ -20,8 +20,8 @@ const show_ENTRIES := {
 	0x809609: ["insert_request", ""],
 	0x809684: ["rebuild_pool", ""],
 	0x8096BA: ["consume_requests", ""],
-	0x809032: ["emit_frame", "", true],
-	0x80903F: ["emit_frame", "", false],
+	0x809032: ["emit_single_frame", ""],
+	0x80903F: ["emit_frame", ""],
 	0x8096FD: ["load_16", "slot"],
 	0x80A4B4: ["load_8", "slot"],
 	0x90D800: ["build_task_list", ""],

@@ -61,8 +61,8 @@ bolt walk (`engine/objpass/objpass.gd:267`, 80:9032) and the unit replay (`test_
 | `0x809609` | `insert_request` | -- | -- |
 | `0x809684` | `rebuild_pool` | -- | -- |
 | `0x8096BA` | `consume_requests` | -- | -- |
-| `0x809032` | `emit_frame(true)` | -- | -- |
-| `0x80903F` | `emit_frame(false)` | -- | -- |
+| `0x809032` | `emit_single_frame` | -- | -- |
+| `0x80903F` | `emit_frame` | -- | -- |
 | `0x8096FD` | `load_16` | cache slot | Y |
 | `0x80A4B4` | `load_8` | cache slot | Y |
 | `0x90D800` | `build_task_list` | -- | -- |
@@ -79,6 +79,16 @@ bolt walk (`engine/objpass/objpass.gd:267`, 80:9032) and the unit replay (`test_
 | `0x90D76C` | `draw_task` | task slot | Y |
 | `0x90D2C9` | `colour_blend` | -- | -- |
 | `0x8085FA` | `f_8085FA` (the frozen seam itself) | byte count | X |
+
+### Routine heads with doc comments (port-197)
+
+The request consumer and the emit it calls carry a doc comment that opens with the routine's address directly
+above their function (the form `native/checks/routine_census.py` reads): `requests.gd` `consume_requests` (80:96BA),
+`emit.gd` `emit_frame` (80:903F) and `emit_single_frame` (80:9032, both entries share `_emit_entries`), `loaders.gd`
+`load_16` (80:96FD) and `load_8` (80:A4B4). Their recorded calls are checked by `native/checks/calls/call_check.py`
+over `native/checks/calls/registry/sprites.json`. Copies outside this folder, not folded here: `engine/text/text_sprites.gd`
+(`_emit_frame`, its own model of the consumer and the multi-entry emit for the title text) and
+`engine/objects/title_objects.gd` (`_emit_frame`); neither calls these functions.
 
 The task handlers' advance decision (the original's carry) is the return value of `_run_task_handler`, consumed by
 `build_task_list` inside the fence; no outside caller reads it.

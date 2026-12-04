@@ -66,6 +66,9 @@ ring arm (8E:E4E1 for the boy, 8E:E500 for the dog). `chain/runner.gd` (`run_rin
 | 8E:A2CF | `ring_commands` | (port-151) a command back to its ring (the target choice's Y): the palette slots free, the icons, the switch spin, the same ring's handler |
 | 8C:8C6A | `choose_target` | (port-151) the target choice: the cursor object, its colours, the first target (8C:8AB7); per frame the banner (8C:8D7D), the cursors (8C:8C2D) and a pass of play under the banner (8E:E48C, `play_under_banner`); Up / Left the previous target (8C:8B00), Down / Right the next (8C:8AD3), Y back to the ring, B the target chosen |
 | 8C:89F6 / 8C:8AE8 | `can_target` / `scan_targets` | (port-151) whether an entity can be chosen under the mode `$05AD`; the first that can along the entity list |
+| 8C:8B39 | `all_targets` | (port-203) the target choice over every target in view: the list filled with every entity that can be chosen (at most eight); with one, the first target (8C:8AB7); the group choice 8C:8B95 stops by name |
+| 90:9D4A | `wave_camera` | (port-203) the waving background's camera mode in the ring's map step: the scroll copies and the line table by the step tables |
+| 80:AD27 / 80:ACF4 | `product_wide` / `product_byte` | (port-203) the wide product of a word and dp `$06` by two byte products on the hardware multiplier |
 | 8E:AD67 | `ring_leave_to_play` | (port-151) a chosen target: the ring left straight to play (no closing spin) |
 | 8E:E48C | `play_under_banner` | (port-152) a pass of play under the banner: 8C:CA8E, the camera step 90:987B (`camera_call`, the ring's `map_step`), the sprite pass 8F:C5B3 / 80:96BA / 80:8FED, the entity loop 8F:97C8, the direct-page word `$7E` kept around them; each call a top-level call of the pass skeleton's kind (`pass/skeleton.gd` `call_system`) with the host's call hooks |
 | 8E:9325 | `dog_status_screen` | (port-156) B on the dog's first entry: the status screen's head and leave with the dog acting (`$4C`), the dog's draw and loop |
@@ -78,11 +81,17 @@ The text boxes (8C:B051, 8C:B2F2, 8C:A198, 8C:B1AC) run in `pass/text_hosts.gd`,
 the ring entries' rebuild 8E:9A86 in `chain/mode_blocks.gd` (`mode_init_menu_rings`).
 
 Arms no recorded ring runs stop by name (`ring menu: <address> (...) is not brought back`): the entry's commands
-after B (8E:A43E) not listed above, the target choice's search over every target in view (8C:8B39), the
+after B (8E:A43E) not listed above, the target choice's group choice (8C:8B95), the
 pad picture of an unknown configuration (8D:9EAA), the weapon-skill window's row moves, R and B arms, the zone's picture again with the screen on (90:92CC), the status screen's
 unrecorded rows (a name ending in s, level 99, an empty hand, a worn piece; the dog's worn piece 8D:ABE5 / 8D:AE68), B on the weapon ring's empty
 hand (8E:9A2F), an empty ring at
 the character's ring position, an inner ring and the way back from it, a text record with a pending run.
+
+The recorded-call check seats the readable heads of `ring.gd` and `windows.gd` with the helper form
+(`script.new(host)` over the mode host): `windows.gd` builds a fresh ring of that host when it is handed the host
+alone. The heads whose original answers in the carry have a carry-form function beside the positive one:
+8C:89F6 `cannot_target` (beside `can_target`), 8C:8AB7 `no_first_target` (beside `first_target`); 8C:A761 is
+`status_char` (the character in A, the record in Y; `status_line` puts a line feed).
 
 ## The shop (port-170)
 

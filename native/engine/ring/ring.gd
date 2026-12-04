@@ -266,6 +266,22 @@ const ring_COLOUR_RECORDS := 0x9D0000   # the zone colour records ($20 bytes eac
 const ring_ZONE_COLOURS := 0x7E61A7     # the colour staging buffer
 const ring_DIM_FIRST := 0x61A9          # the dimmed colours: $6F words from here
 const ring_CAMERA_MODES := 0x908E6D     # the map pass's camera modes (bank $90)
+const ring_WAVE_MODE := 0x9D4A           # the waving background's camera mode (bank $90)
+const ring_WAVE_STEPS_A := 0x909DD4      # its step tables (words, a negative one ends them)
+const ring_WAVE_STEPS_B := 0x909DDE
+const ring_WAVE_LINES := 0x909DCA        # its line counts (words, a negative one ends them)
+const ring_WAVE_TABLE_A := 0x151C        # its line tables (the HDMA reads the one at $151A)
+const ring_WAVE_TABLE_B := 0x1540
+const ring_WAVE_TABLE_SHOWN := 0x151A
+const ring_WAVE_SHIFT := 0x0B19          # the wave's phase
+const ring_WAVE_TABLE := 0x0C            # dp: the line table written
+const ring_WAVE_PHASE := 0x0A            # dp: camera x + the phase (ten bits)
+const ring_FACTOR := 0x06                # dp: 80:ACF4's word factor
+const ring_PRODUCT_MIDDLE := 0x03        # dp: the product's middle word
+const ring_BG1_SCROLL_X := 0x010E        # the scroll copies the NMI ships
+const ring_BG1_SCROLL_Y := 0x0110
+const ring_BG2_SCROLL_X := 0x0112
+const ring_BG2_SCROLL_Y := 0x0114
 
 # ---- the gathering tables of 8E:99D2 / 8E:9B6F / 8E:9B3A (bank:address)
 const ring_ITEM_CELLS := 0xC5000A
@@ -379,11 +395,13 @@ func gate() -> void:
 	close_text_record()                     # 8C:C920
 
 
-## 8C:C906: the text record opens (bit 15 of $0B2B); a record with a pending run is not brought back.
+## 8C:C906: the text record opens (bit 15 of $0B2B); a record with a pending run first has its box closed
+## (8C:C90E: the title record $034D, 8C:B1AC).
 func open_text_record() -> void:
 	if word(ring_TEXT_STATE) & ring_TEXT_PENDING:
-		ring_stop("8C:C90E (the text record's pending run before the ring: 8C:B1AC) is not brought back")
-		return
+		h.text_box_close(ring_TITLE_RECORD, true)   # 8C:B1AC
+		if stopped():
+			return
 	put(ring_TEXT_STATE, word(ring_TEXT_STATE) | 0x8000)
 
 
@@ -891,8 +909,10 @@ func ring_leave_to_play() -> void:
 
 ## 8C:8C6A: the target choice (`last`: the character's last target): the cursor object ($087A: attribute 6, script
 ## record $5D72), the colour queue's lock cleared ($1280), the cursor's colours (90:CFDB, slot 6); the mode's bit 0
-## cleared and its banner bit 8 set; the first target (8C:8AB7: the last one when it can still be chosen, else the
-## first in the entity list); none: back to the ring. Then per frame the banner (8C:8D7D, when asked), the cursor
+## cleared and its banner bit 8 set; with mode bit 9 every target in view first (8C:8B39); the first target
+## (8C:8AB7: the last one when it can still be chosen, else the first in the entity list); none: back to the ring.
+## Without mode bit 1 a wrap past the list's end chooses every target in view again (8C:8B39). Then per frame the
+## banner (8C:8D7D, when asked), the cursor
 ## over every listed target (8C:8C2D) and a pass of play under the banner (8E:E48C), until a button: Up / Left the
 ## previous target (8C:8B00), Down / Right the next (8C:8AD3), both wrapping around the list; Y back to the ring
 ## (false), B the target chosen into $05AF (true).
@@ -906,10 +926,14 @@ func choose_target(last: int) -> bool:
 	if stopped():
 		return false
 	put(ring_TARGET_MODE, (word(ring_TARGET_MODE) & ~0x0001) | 0x0100)
+	var found := false
 	if word(ring_TARGET_MODE) & 0x0200:
-		ring_stop("8C:8B39 (the target choice over every target in view) is not brought back")
-		return false
-	if not first_target(last):              # 8C:8AB7
+		var every: Array = all_targets()    # 8C:8B39
+		if stopped():
+			return false
+		found = bool(every[0])
+		last = int(every[1])
+	if not found and not first_target(last):   # 8C:8AB7
 		return false
 	var list := word(ring_TARGET_LIST)
 	while true:
@@ -939,8 +963,10 @@ func choose_target(last: int) -> bool:
 				if stopped():
 					return false
 				if not (word(ring_TARGET_MODE) & 0x0002):
-					ring_stop("8C:8B39 (the target choice over every target in view) is not brought back")
-					return false
+					all_targets()           # 8C:8B39
+					if stopped():
+						return false
+					continue
 			previous_target(0)              # 8C:8B00: from the list's end
 			put(ring_TARGET_MODE, word(ring_TARGET_MODE) & ~0x0001)
 			continue
@@ -953,8 +979,10 @@ func choose_target(last: int) -> bool:
 				if stopped():
 					return false
 				if not (word(ring_TARGET_MODE) & 0x0002):
-					ring_stop("8C:8B39 (the target choice over every target in view) is not brought back")
-					return false
+					all_targets()           # 8C:8B39
+					if stopped():
+						return false
+					continue
 			next_target(0)                  # 8C:8AD3: from the list's start
 			put(ring_TARGET_MODE, word(ring_TARGET_MODE) & ~0x0001)
 			continue
@@ -970,7 +998,13 @@ func choose_target(last: int) -> bool:
 
 
 ## 8C:8AB7: the first target: `last` when it can be chosen (8C:89F6), else the first that can in the entity list
-## (from $3DDF along +$5E). The list's first entry holds it (the second cleared); none: the list cleared (false).
+## (from $3DDF along +$5E). The list's first entry holds it (the second cleared); none: the list cleared. The
+## original answers in the carry, set when none was found (first_target's answer inverted).
+func no_first_target(last: int) -> bool:
+	return not first_target(last)
+
+
+# first_target: whether a first target was found (8C:8AB7 above, carry clear)
 func first_target(last: int) -> bool:
 	put(ring_TARGET_MODE, word(ring_TARGET_MODE) | 0x0100)
 	var list := word(ring_TARGET_LIST)
@@ -979,6 +1013,39 @@ func first_target(last: int) -> bool:
 		put(list + 2, 0)
 		return true
 	return scan_targets(list, word(ring_ENTITY_FIRST))
+
+
+## 8C:8B39: every target in view: the list filled with the entities that can be chosen (8C:89F6, from $3DDF along
+## +$5E, at most eight; a zero ends it). None: [false, the list] (the caller's 8C:8AB7 takes the list as its Y); a
+## single one: the first target from the list (8C:8AB7, its answer); more: mode bit 0 set and [true, the first]
+## (with mode bit 13 and four or more, the group choice 8C:8B95 stops by name).
+func all_targets() -> Array:
+	put(ring_TARGET_MODE, word(ring_TARGET_MODE) | 0x0100)
+	var list := word(ring_TARGET_LIST)
+	var at := list
+	put(ring_SCRATCH, (list + 0x0010) & 0xFFFF)
+	var entity := word(ring_ENTITY_FIRST)
+	while true:
+		if can_target(entity):
+			put(at, entity)
+			at = (at + 2) & 0xFFFF
+			if at == word(ring_SCRATCH):
+				break
+		entity = word(entity + ring_ENTITY_NEXT)
+		if entity == 0:
+			break
+	put(at, 0)
+	var first := word(list)
+	put(ring_SCRATCH, first)
+	if first == 0:
+		return [false, list]
+	if word(list + 2) == 0:
+		return [first_target(list), 0]
+	put(ring_TARGET_MODE, word(ring_TARGET_MODE) | 0x0001)
+	if word(ring_TARGET_MODE) & 0x2000 and not negative(w16(w16(at - list) - 0x0008)):
+		ring_stop("8C:8B95 (the group target choice) is not brought back")
+		return [false, first]
+	return [true, first]
 
 
 ## 8C:8AD3: the next target after `current` (0: from the entity list's start).
@@ -1027,7 +1094,12 @@ func previous_target(current: int) -> bool:
 ## within -8..$F7 of the camera); bit 11: only the boy, bit 10: only the dog, bit 14: by its definition's bit 3;
 ## else by its flags (+$10: bit 14 never, bit 1 with mode bit 5 and its definition's bit 2, bit 2 with mode bit 3,
 ## the rest with mode bit 4); then the living (+$2A zero: mode bits 7 or 12; else not with mode bit 12) and the
-## flag-12 ones only with mode bit 6.
+## flag-12 ones only with mode bit 6. The original answers in the carry, set when it cannot (can_target inverted).
+func cannot_target(entity: int) -> bool:
+	return not can_target(entity)
+
+
+# can_target: whether `entity` can be chosen (8C:89F6 above, carry clear)
 func can_target(entity: int) -> bool:
 	var mode := word(ring_TARGET_MODE)
 	if not (mode & 0x0004):
@@ -1245,6 +1317,8 @@ func camera_on(x: int, y: int) -> void:
 	match target:
 		0x9A9D, 0x9B7A, 0x9B93:
 			MapSystem.run(h, 0x900000 | target)
+		ring_WAVE_MODE:
+			wave_camera()                   # 90:9D4A
 		_:
 			ring_stop("90:953C (the camera mode 90:%04X) is not brought back" % target)
 			return
@@ -1665,11 +1739,13 @@ func status_run(rec: int) -> bool:
 	return not stopped()
 
 
-## 8C:A761 with a line feed
+# status_line: 8C:A761 (below) with a line feed
 func status_line(rec: int) -> bool:
 	return status_char(rec, 0x000A)
 
 
+## 8C:A761: the character `code` (A) put at the text record `rec` (Y) by its class (8C:A8BC's glyphs, the control
+## codes by their table), then the draw's NMI point
 func status_char(rec: int, code: int) -> bool:
 	h.text_put_char(rec, code)
 	if stopped():
@@ -2030,6 +2106,8 @@ func map_step() -> void:
 	match target:
 		0x9A9D, 0x9B7A, 0x9B93:
 			MapSystem.run(h, 0x900000 | target)
+		ring_WAVE_MODE:
+			wave_camera()
 		_:
 			ring_stop("90:9889 (the camera mode 90:%04X) is not brought back" % target)
 			return
@@ -2039,6 +2117,78 @@ func map_step() -> void:
 	if stopped():
 		return
 	MapSystem.run(h, 0x90A4AB)
+
+
+## 90:9D4A: the camera mode of the waving background: the scroll copies from the camera (y one less), then the
+## line table the HDMA does not read now ($151C or $1540 by $151A, dp $0C): from its second word, per entry of the
+## two step tables (90:9DD4 and 90:9DDE, a negative step ends them) the middle word of (camera x + the wave phase
+## $0B19, ten bits) times the step (80:AD27) at +$0C and at +$18; then from its second word again the line counts
+## of 90:9DCA less the camera y while within 0..$DE, and $FFFF after them.
+func wave_camera() -> void:
+	var camera_y := word(ring_CAMERA_Y)
+	put(ring_BG1_SCROLL_Y, w16(camera_y - 1))
+	put(ring_BG2_SCROLL_Y, w16(camera_y - 1))
+	var camera_x := word(ring_CAMERA_X)
+	put(ring_BG1_SCROLL_X, camera_x)
+	put(ring_BG2_SCROLL_X, camera_x)
+	var table := ring_WAVE_TABLE_A
+	if word(ring_WAVE_TABLE_SHOWN) == ring_WAVE_TABLE_A:
+		table = ring_WAVE_TABLE_B
+	put(ring_WAVE_TABLE, table)
+	put(ring_WAVE_PHASE, (word(ring_WAVE_SHIFT) + camera_x) & 0x03FF)
+	var y := (table + 2) & 0xFFFF
+	var x := 2
+	while true:
+		put(ring_FACTOR, word(ring_WAVE_PHASE))
+		var step := rom16(ring_WAVE_STEPS_A + x)
+		if negative(step):
+			break
+		product_wide(step)                  # 80:AD27
+		put(ring_WAVE_TABLE + y, word(ring_PRODUCT_MIDDLE))
+		put(ring_FACTOR, word(ring_WAVE_PHASE))
+		product_wide(rom16(ring_WAVE_STEPS_B + x))   # 80:AD27
+		put(0x0018 + y, word(ring_PRODUCT_MIDDLE))
+		x += 2
+		y = (y + 2) & 0xFFFF
+	x = 2
+	y = (table + 2) & 0xFFFF
+	while true:
+		var line := rom16(ring_WAVE_LINES + x)
+		if negative(line):
+			break
+		line = w16(line - word(ring_CAMERA_Y))
+		if negative(line) or line >= 0x00DF:
+			break
+		put(y, line)
+		x += 2
+		y = (y + 2) & 0xFFFF
+	put(y, 0xFFFF)
+
+
+## 80:AD27: the 32-bit product of A (16 bits) and the word at dp $06 into dp $02..$05: the low byte's product
+## (80:ACF4) kept at dp $16/$18, the high byte's added a byte up.
+func product_wide(a: int) -> void:
+	product_byte(a & 0x00FF)                # 80:ACF4
+	put(0x0016, word(0x0002))
+	put(0x0018, word(0x0004))
+	product_byte((a >> 8) & 0x00FF)         # 80:ACF4
+	var low := (word(0x0001) & 0xFF00) + word(0x0016)
+	var carry := 1 if low > 0xFFFF else 0
+	put(0x0004, word(0x0018) + word(0x0003) + carry)
+	put(0x0002, low)
+
+
+## 80:ACF4: the 24-bit product of the byte `a` and the word at dp $06 into dp $02..$04 (dp $05 cleared, dp $12
+## keeps `a`), by the hardware multiplier's two byte products: the high byte's at dp $03, the low byte's added.
+func product_byte(a: int) -> void:
+	put(0x0004, 0)
+	put(0x0002, 0)
+	put(ring_SCRATCH, a)
+	put(0x0003, a * (word(ring_FACTOR) >> 8))
+	var sum := a * (word(ring_FACTOR) & 0x00FF) + word(0x0002)
+	put(0x0002, sum)
+	if sum > 0xFFFF:
+		put(0x0004, word(0x0004) + 1)
 
 
 ## 8E:B520: the sprite at the ring's centre, three quarters of the radius above the centre.

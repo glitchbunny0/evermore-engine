@@ -31,6 +31,9 @@ const BUFFER8 := 0x7E6C91
 const TABLE8 := 0xD90000
 
 
+## 80:96FD - the 16x16 tile-cache miss: the free slot `slot` becomes the most-recently-used large slot, the
+## tile's slot and identity are recorded, the slot's VRAM word is queued, and the tile record (raw, or four
+## header-coded halves of eight words) is expanded into the large staging buffer.
 func load_16(slot: int) -> void:
 	_unlink_free_slot(slot, NEXT16, LINK16, FREE16, HEAD16, 0x60, 0x61)
 	var tile := rd16(TILE_ID)
@@ -41,6 +44,8 @@ func load_16(slot: int) -> void:
 	_expand_record(tile, TABLE16, 0x5A00, 0xDA00, LOAD16_BUFFER_CURSOR, 0x80, BUFFER16, 8)
 
 
+## 80:A4B4 - the 8x8 tile-cache miss: the same steps for the small cache (VRAM word $6000 + 16 * slot,
+## records in the small table, two halves into the small staging buffer).
 func load_8(slot: int) -> void:
 	_unlink_free_slot(slot, NEXT8, LINK8, FREE8, HEAD8, 0x80, 0x81)
 	var tile := rd16(TILE_ID)

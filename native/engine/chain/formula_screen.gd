@@ -101,6 +101,13 @@ const formula_SOUND_CHOOSE := 0x0012
 var ns = null                            # the name screen's shared routines (panels, objects, pad repeat)
 
 
+## The name screen's shared routines, built on first use when run_story has not built them (with its frame wait).
+func name_routines():
+	if ns == null:
+		ns = NameScreen.new(h)
+	return ns
+
+
 func formula_stop(what: String) -> void:
 	h.stop("formula screen: " + what)
 
@@ -452,7 +459,7 @@ func equipped_icons() -> void:
 		h.run_scripts(obj)                  # 90:80D2
 		if stopped():
 			return
-		ns.emit_object(obj)                 # 90:81BD
+		name_routines().emit_object(obj)    # 90:81BD
 		if stopped():
 			return
 		put(0x02, obj + formula_ICON_STEP)

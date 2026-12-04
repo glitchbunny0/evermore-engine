@@ -453,3 +453,19 @@ play-default activation is deliberately not part of this change.
   stretch 67371..68440, two of them with a record); job.plant "keepword" (the release skips the record's word)
   fails those two calls.
 - Set aside by name (no recording reaches it): a record with no parts at 8F:C89A (its count would wrap).
+
+## port-201: repairs for the recorded-call check
+- The trigger probes 8F:AC35 (`anim_probe_triggers_around`) and 8F:AC62 (`anim_probe_step_triggers`) and their
+  shared box scan 8F:AC7F return the original's carry: clear when a script started (8C:D241 leaves it clear), set
+  when none did. The boy's control takes that carry as it is.
+- The state hook's doc comment (8F:C185) sits above `state_hook`; `miss_hook` keeps 8F:C150's.
+- 8F:D1A0 is `anim_pace_decide`: the route cost and the decided step with the carry the original leaves where its
+  call ends (an RTS, or the PLA that drops the caller's return); `anim_pace_pursuit` runs the decided step.
+- The fixed palette lines have an entry each, 90:CE9B `fixed_palette_line_6` and 90:CEB5 `fixed_palette_line_4`,
+  over the shared body `fixed_palette_line`; the timed effect 90:DEAB is `timed_effect_any_class` over
+  `timed_effect` (90:DEA3 pushes the current object's +$18 instead).
+- The end of a running status effect (91:BA16 `end_status_effects`) is transcribed for the arms the recordings
+  reach: 91:BA61 `end_status_effect` (the arm table 91:AE13), the arm 91:B3A9 `end_arm_unbind`, an arm that only
+  returns, 91:B896 `remove_status_effect` (its carry-clear arm) and 91:B9F0 `drop_status_palette` with 90:C9B7
+  `clear_palette_bits`. Other arms stay a named stop; 91:B896's carry-set arm 91:B93C is not transcribed (the
+  arm 91:B3A9 enters with the carry clear).
