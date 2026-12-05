@@ -232,14 +232,28 @@ static func pass_mode_dispatch(h) -> void:
 		h.stop("91:C63C the $23B5 mode dispatch not transcribed")
 
 
-## 91:BA84 — the odd-frame colour refresh (90:CA01), then the $0FB4 request walk over the active list from $3DDF.
-## Returns the second party record the odd-frame refresh looked at (-1: an even frame).
+## 91:BA84 — the odd-frame colour refresh (90:CA01), then the $0FB4 request walk: with the request cell set it is
+## cleared and every object of the active list from $3DDF (linked by +$5E) takes its status effects' step (91:BAA6,
+## tail_g/object_status.gd, over the same memory). Returns the second party record the odd-frame refresh looked at
+## (-1: an even frame).
 static func pass_colour_requests(h) -> int:
 	var second_record := pass_odd_frame_colours(h)
 	if not h.errors.is_empty():
 		return second_record
 	if pass_w16(h, 0x0FB4) != 0:
-		h.stop("91:BA93 the $0FB4 request walk not transcribed")
+		pass_put16(h, 0x0FB4, 0)
+		var status = load("res://engine/tail_g/object_status.gd").new()
+		status.adopt(h)
+		var object: int = pass_w16(h, 0x3DDF)
+		while true:
+			status.status_effects_step(object)
+			if not h.errors.is_empty():
+				break
+			var next: int = pass_w16(h, object + 0x005E)
+			if next == 0:
+				break
+			object = next
+		h.adopt(status)
 	return second_record
 
 
@@ -249,13 +263,95 @@ static func pass_odd_frame_colours(h) -> int:
 	if (pass_w16(h, 0x0100) & 0x0001) == 0:
 		return -1
 	pass_put16(h, 0x001A, 0)
-	if pass_w16(h, 0x009A + pass_w16(h, 0x0F40)) != 0:
-		h.stop("90:CA14 the first record's colour copy not transcribed")
-		return -1
+	var first_record: int = pass_w16(h, 0x0F40)
+	if pass_w16(h, 0x009A + first_record) != 0:
+		pass_record_colours(h, first_record, pass_w16(h, 0x0A2F), 0x088A)
+		if not h.errors.is_empty():
+			return -1
+		pass_put16(h, 0x001A, 0x0001)
 	var second_record: int = pass_w16(h, 0x0F42)
 	if pass_w16(h, 0x009A + second_record) != 0:
-		h.stop("90:CA3D the second record's colour copy not transcribed")
+		pass_record_colours(h, second_record, pass_w16(h, 0x0A79), 0x08AA)
+		if not h.errors.is_empty():
+			return second_record
+		pass_put16(h, 0x001A, pass_w16(h, 0x001A) | 0x0002)
+	pass_upload_record_colours(h, pass_w16(h, 0x001A))
 	return second_record
+
+
+## 90:CA14 / 90:CA3D: a record's sixteen colours copied from bank $90 (from the word `source`) into its colour line at
+## `line`, then the record's cycled colour (90:CAA0) written over two of them.
+static func pass_record_colours(h, record: int, source: int, line: int) -> void:
+	for i in range(0, 0x20, 2):
+		pass_put16(h, line + i, h.rom16(0x900000 | ((source + i) & 0xFFFF)))
+	pass_cycle_colour(h, record)
+
+
+## 90:CAA0: the colour cycle of a record (in X). Its cycle bit (+$9C, a single bit) turns on (bit 15 wraps to bit 0)
+## until it meets a requested bit of +$9A; the bit picks a colour table (the word table 90:C990, a word per bit) whose
+## pointer goes to direct page $16 (bank $90 in $18). The table index (+$9E) runs up by two to $1E and back down by
+## two (bit 15 set: on the way down); at the bottom the cycle bit turns on once more. The table colour at the index
+## before the step is stored twice: at $08A6/$08A8 for the first party record ($0F40), else at $08C6/$08C8.
+static func pass_cycle_colour(h, record: int) -> void:
+	var turns := 0
+	while (pass_w16(h, 0x009C + record) & pass_w16(h, 0x009A + record)) == 0:
+		pass_put16(h, 0x009C + record, pass_next_cycle_bit(pass_w16(h, 0x009C + record)))
+		turns += 1
+		if turns > 16:
+			h.stop("90:CAA0 no cycle bit meets the request word")
+			return
+	var bits: int = pass_w16(h, 0x009C + record)
+	var bit := 0
+	while (bits & (1 << bit)) == 0:
+		bit += 1
+	var table: int = h.rom16(0x90C990 + 2 * bit)
+	pass_put16(h, 0x0016, table)
+	pass_put16(h, 0x0018, 0x0090)
+	var phase: int = pass_w16(h, 0x009E + record)
+	var index: int
+	if phase & 0x8000:
+		index = phase ^ 0x8000
+		var down: int = (index - 2) & 0xFFFF
+		if down == 0:
+			pass_put16(h, 0x009C + record, pass_next_cycle_bit(pass_w16(h, 0x009C + record)))
+			pass_put16(h, 0x009E + record, 0)
+		else:
+			pass_put16(h, 0x009E + record, down ^ 0x8000)
+	else:
+		index = phase
+		var up: int = (index + 2) & 0xFFFF
+		pass_put16(h, 0x009E + record, 0x801E if up == 0x0020 else up)
+	var colour: int = h.rom16((0x900000 + table + index) & 0xFFFFFF)
+	var at := 0x08A6 if record == pass_w16(h, 0x0F40) else 0x08C6
+	pass_put16(h, at, colour)
+	pass_put16(h, at + 2, colour)
+
+
+## The next cycle bit: one place up, bit 15 wrapping to bit 0.
+static func pass_next_cycle_bit(bits: int) -> int:
+	var next := (bits << 1) & 0xFFFF
+	return 0x0001 if bits & 0x8000 else next
+
+
+## 90:CA60: the colour lines the flag $1A names go to colour memory (80:85FA from $00:088A / $00:08AA; source in direct
+## page $26 / $28, the first colour in $2E): bit 0 alone the first line ($20 bytes to colour $E0), bit 1 alone the
+## second ($20 bytes to colour $F0), both lines together ($40 bytes to colour $E0).
+static func pass_upload_record_colours(h, which: int) -> void:
+	if which == 0:
+		return
+	var count := 0x0040
+	var colour := 0x00E0
+	var source := 0x088A
+	if which == 0x0002:
+		count = 0x0020
+		colour = 0x00F0
+		source = 0x08AA
+	elif which < 0x0002:
+		count = 0x0020
+	pass_put16(h, 0x002E, colour)
+	pass_put16(h, 0x0026, source)
+	pass_put16(h, 0x0028, 0)
+	SpriteSys.run(h, 0x8085FA, 0, count)
 
 
 ## 8C:CA8E — $011E copied to $0120, then the $0B79 marker bits (each draws a marker sprite through 80:9032).
@@ -309,15 +405,84 @@ const MESSAGE_BOX_RECORD := [[0x0A, 0], [0x0C, 0], [0x04, 4], [0x06, 1], [0x08, 
 
 
 ## 91:98EE — the record tables $3364..$3564 (stride $40) and $3564..$3914 (stride $76): a record whose +$14 word is
-## set runs 91:9750 (not reached by the demo).
+## set runs its step 91:9750 with its +$28 word in direct page $4C, again while the step hands back the carry set.
 static func pass_record_steps(h) -> void:
-	for table in [[0x3364, 0x3564, 0x0040, "91:98FC"], [0x3564, 0x3914, 0x0076, "91:991A"]]:
+	for table in [[0x3364, 0x3564, 0x0040], [0x3564, 0x3914, 0x0076]]:
 		var record: int = table[0]
 		while record < table[1]:
-			if pass_w16(h, record + 0x0014) != 0:
-				h.stop("%s the record step 91:9750 not transcribed" % table[3])
-				return
+			while pass_w16(h, record + 0x0014) != 0:
+				pass_put16(h, 0x004C, pass_w16(h, record + 0x0028))
+				var again := pass_record_step(h, record)
+				if not h.errors.is_empty():
+					return
+				if not again:
+					break
 			record += table[2]
+
+
+## The record step 91:9750 (a record in Y): its list entry (+$14, an offset into bank $91) names the step routine by
+## its first word, an index into the routine table 91:8000 (X keeps the index). Returns the routine's carry (set: the
+## record steps again). The routines are the readable script commands of other chains, run over the same memory:
+## the object-script steps (hub_screens/object_scripts.gd and tail_d/script_commands.gd), the palette step 91:C4C5
+## (tail_g/object_status.gd) and the layer scroll 91:C49D (tail_d/layer_scroll.gd); each command's exit carry is
+## the one its exits leave (all of them the same, except the list draw 91:9BAA, whose carry its model returns). A
+## routine no chain holds stays a named stop: the dispatch is not the whole of 91:9750.
+static func pass_record_step(h, record: int) -> bool:
+	var index: int = h.rd16(0x910000 | pass_w16(h, record + 0x0014))
+	var routine: int = h.rom16(0x910000 | ((0x8000 + index) & 0xFFFF))
+	var chain: String = PASS_RECORD_STEP_CHAINS.get(routine, "")
+	if chain == "":
+		h.stop("91:9750 the record step routine 91:%04X not transcribed" % routine)
+		return false
+	var steps = load(chain).new()
+	steps.adopt(h)
+	var carry := true
+	match routine:
+		0x9BAA:
+			carry = steps.draw_list(record)
+		0x9B62:
+			carry = steps.hold_or_follow(record)
+		0x9F7D:
+			steps.script_tick_wait(record, index)
+			carry = false
+		0x99D8:
+			steps.script_step_cursor(record, pass_w16(h, 0x004C))
+			carry = false
+		0x9A94:
+			steps.script_spawn_effect(record, pass_w16(h, 0x004C))
+			carry = false
+		0xC49D:
+			steps.script_scroll_layer(record)
+			carry = false
+		0x9DFA:
+			steps.script_wait_for_word(record)
+		0x9C1A:
+			steps.script_set_field(record)
+		0x99EC:
+			steps.script_sound_effect(record)
+		0xAC38:
+			steps.script_release_capture(record)
+		0x9C3E:
+			steps.script_relink_neighbours(record, pass_w16(h, 0x004C))
+		0x9E48:
+			steps.script_flag_neighbours(record)
+		0x9B8B:
+			steps.script_stop_and_restart(record)
+		0xC4C5:
+			steps.advance_effect_palette(record)
+	h.adopt(steps)
+	return carry
+
+## 91:9750's routines that other chains hold: the routine (bank $91) and the chain that reads it.
+const PASS_RECORD_STEP_CHAINS := {
+	0x9BAA: "res://engine/tail_d/script_commands.gd", 0x9B62: "res://engine/tail_d/script_commands.gd",
+	0x9F7D: "res://engine/tail_d/script_commands.gd", 0x99D8: "res://engine/tail_d/script_commands.gd",
+	0x9A94: "res://engine/tail_d/script_commands.gd", 0x9DFA: "res://engine/tail_d/script_commands.gd",
+	0x9C1A: "res://engine/tail_d/script_commands.gd", 0x99EC: "res://engine/tail_d/script_commands.gd",
+	0xAC38: "res://engine/tail_d/script_commands.gd", 0x9C3E: "res://engine/tail_d/script_commands.gd",
+	0x9E48: "res://engine/tail_d/script_commands.gd", 0x9B8B: "res://engine/tail_d/script_commands.gd",
+	0xC4C5: "res://engine/tail_g/object_status.gd", 0xC49D: "res://engine/tail_d/layer_scroll.gd",
+}
 
 
 ## 90:DBC1 — the eight 44-byte records from $6387: a live record (+$10) with a sprite (+$07) queues its sprite request

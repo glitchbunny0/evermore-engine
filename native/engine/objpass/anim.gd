@@ -1164,6 +1164,12 @@ const anim_HANDLER_ROAMER := 0xD718          # type A: rests and strolls, chases
 const anim_HANDLER_BOY := 0xCFF3             # type 4: the boy (port-107: the leader's arm is the player's control)
 const anim_HANDLER_FLYER := 0xD4A5           # port-116: a flying hunter (its altitude drifts inside a band)
 const anim_HANDLER_AMBUSHER := 0xD6BF        # port-172: engages the leader it spots (eight-way facing)
+const anim_HANDLER_RUSHER := 0xD4D8          # port-231: rushes the party on a diagonal
+const anim_HANDLER_WANDERER := 0xD33E        # port-231: wanders while the entry state asks
+const anim_STATE_RUSH_READY := 0x000E        # the rusher's states (+$78)
+const anim_STATE_RUSHING := 0x000F
+const anim_SET_RUSH_CALM := 0x5AAA           # the rusher's animation sets
+const anim_SET_RUSH := 0x540E
 const anim_FLYER_LOW := 0x0050               # the band of the altitude (+$1E): [$50, $280)
 const anim_FLYER_HIGH := 0x0280
 const anim_FLYER_STEP := 0x0010
@@ -1275,8 +1281,88 @@ func anim_type_handler(slot: int, entry: int, script_byte: int) -> void:
 			anim_flyer(slot, script_byte)
 		anim_HANDLER_AMBUSHER:
 			anim_ambusher(slot)
+		anim_HANDLER_RUSHER:
+			anim_rusher(slot)
+		anim_HANDLER_WANDERER:
+			anim_wanderer(slot)
 		_:
 			stop("8F:CB75 handler %04X not transcribed" % entry)
+
+## 8F:D4D8: an object that rushes the party on a diagonal. Below its alert level ($400 on +$2E) it stands (90:828E),
+## unless it is rushing (state $0F): then it calms down (8F:D56E: alert and state cleared, the set $5AAA as a
+## scripted animation, 90:811B). Alert, an object in no rush state takes state $0E with the set $5AAA (90:811B); in
+## state $0E it draws its rush time (the RNG step's value & $1F, + $1E, + the step's carry, + the frame clock $0B19)
+## into +$7A, picks its party target (8F:D823), faces it on the diagonal (80:AE5B on the deltas) and takes state $0F
+## with the set $540E (90:811B). Rushing (state $0F): while no entry state bit 0/1 ($0EBA) is set and its time is not
+## up (signed) it keeps the set $540E (90:8124). Otherwise the diagonal facing of the current deltas is compared with
+## its own (+$22): with an entry state bit, a turn that keeps bit 2 calms it; with the time up, a turn that changes
+## anything but bit 2 calms it; else it takes the new facing and keeps the set $540E.
+func anim_rusher(slot: int) -> void:
+	var state := anim_field(slot, anim_F_STATE_ID)
+	if anim_below(anim_field(slot, anim_F_ALERT), anim_ALERT_LEVEL):
+		if state == anim_STATE_RUSHING:
+			anim_rusher_calm(slot)
+		else:
+			anim_set_stand_animation()
+		return
+	if state != anim_STATE_RUSHING:
+		if state != anim_STATE_RUSH_READY:
+			anim_put_field(slot, anim_F_STATE_ID, anim_STATE_RUSH_READY)
+			anim_set_scripted_animation(slot, anim_SET_RUSH_CALM)
+			return
+		var drawn := random_draw(0x8FD509, true)
+		var time: int = (int(drawn.value) & 0x1F) + 0x1E + (1 if drawn.add_one else 0) + anim_word(anim_CLOCK)
+		anim_put_field(slot, anim_F_DUE, time & 0xFFFF)
+		anim_pick_party_target(slot)
+		anim_put_field(slot, anim_F_FACING, anim_diagonal_facing_of_delta())
+		anim_put_field(slot, anim_F_STATE_ID, anim_STATE_RUSHING)
+		anim_set_scripted_animation(slot, anim_SET_RUSH)
+		return
+	var turn: int
+	if anim_word(anim_ENTRY_STATE) & 0x0003:
+		turn = anim_diagonal_facing_of_delta() ^ anim_field(slot, anim_F_FACING)
+		if not turn & 0x0004:
+			anim_rusher_calm(slot)
+			return
+	elif anim_negative((anim_field(slot, anim_F_DUE) - anim_word(anim_CLOCK)) & 0xFFFF):
+		turn = anim_diagonal_facing_of_delta() ^ anim_field(slot, anim_F_FACING)
+		if turn != 0 and not turn & 0x0004:
+			anim_rusher_calm(slot)
+			return
+	else:
+		anim_set_animation(slot, anim_SET_RUSH)
+		return
+	anim_put_field(slot, anim_F_FACING, turn ^ anim_field(slot, anim_F_FACING))
+	anim_set_animation(slot, anim_SET_RUSH)
+
+## 8F:D33E: an object that wanders while the entry state ($0EBA) has bit 0 or 1 set, and otherwise only takes its
+## type's moving animation (90:824B). Wandering, a reservoir bit (the bits of $0E96, refilled at 8F:D34C as at
+## 8F:AB53) picks the facing: clear, the eight-way facing (80:ADEF) of the deltas from the object to the leader
+## (7E:0F44) in dp $02 / dp $04; set, an even facing of the RNG step (& $E, the step handed the set bit). Then the
+## moving animation.
+func anim_wanderer(slot: int) -> void:
+	if anim_word(anim_ENTRY_STATE) & 0x0003:
+		if not anim_random_bit_at(0x8FD34C):
+			var leader := anim_word(anim_LEADER_SLOT)
+			anim_put_delta(anim_DELTA_X, anim_field(leader, ENTITY_X) - anim_field(slot, ENTITY_X))
+			anim_put_delta(anim_DELTA_Y, anim_field(leader, ENTITY_Y) - anim_field(slot, ENTITY_Y))
+			anim_put_field(slot, anim_F_FACING, anim_eight_way_facing())
+		else:
+			anim_put_field(slot, anim_F_FACING, int(random_draw(0x8FD378, true).value) & 0x000E)
+	anim_set_walk_animation()
+
+## 8F:D56E: the rusher calms down: alert and state cleared, the set $5AAA as a scripted animation (90:811B).
+func anim_rusher_calm(slot: int) -> void:
+	anim_put_field(slot, anim_F_ALERT, 0)
+	anim_put_field(slot, anim_F_STATE_ID, 0)
+	anim_set_scripted_animation(slot, anim_SET_RUSH_CALM)
+
+## The diagonal facing of the deltas in dp $02 / dp $04: the readable 80:AE5B (tail_e/facing.gd, a class of this
+## chain, loaded at run time) over this memory.
+func anim_diagonal_facing_of_delta() -> int:
+	var facing = load("res://engine/tail_e/facing.gd").new()
+	facing.adopt(self)
+	return facing.anim_diagonal_facing()
 
 ## 8F:D4A5 (port-116): a flying hunter. Its altitude (+$1E) moves by 16 each step: up into the band when below $50,
 ## down when at $280 or above, else a random bit decides (set: down, clear: up; the reservoir $0E96 refilled at

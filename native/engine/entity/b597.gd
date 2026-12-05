@@ -411,19 +411,33 @@ func gain_experience(routine: int) -> void:
 ## 8F:827A (port-110): a defeated enemy's experience for the party. Unless the party flags 7E:2261 bit 1 bar it, the
 ## boy below level 99 ($63, 7E:0A50) adds the enemy type's 32-bit experience (+$23 low, +$25 high) to his total
 ## 7E:0A49; the dog (present when 7E:4F61 is nonzero, flag bit 0 clear) adds the same to 7E:0A93 below level 99
-## (7E:0A9A). A total that reaches the next level's threshold (7E:4F1D / 7E:4FCB) levels up (8F:8310 / 8F:84E5:
-## not written yet, a named stop). The original compares the high words signed and the dog's low words signed too.
+## (7E:0A9A). A total that reaches the next level's threshold (7E:4F1D / 7E:4FCB) levels up: the readable level-ups
+## 8F:8310 / 8F:84E5 (tail_e/level_up.gd, over this memory); after the boy's the dog's share follows. The original
+## compares the high words signed and the dog's low words signed too.
 func gain_party_experience(slot: int) -> void:
 	var enemy_type := _entity(slot, SLOT_TYPE)
 	if not (rd16(PARTY_FLAGS) & 0x0002) and _below16(rd16(BOY_LEVEL), MAX_LEVEL):
 		if _add_experience(enemy_type, BOY_EXP_TOTAL, BOY_NEXT_LEVEL, false):
-			stop("8F:8310 the boy's level-up not transcribed")
-			return
+			_level_up(true)
+			if not errors.is_empty():
+				return
 	if rd16(DOG_PRESENT) == 0 or rd16(PARTY_FLAGS) & 0x0001:
 		return
 	if _below16(rd16(DOG_LEVEL), MAX_LEVEL):
 		if _add_experience(enemy_type, DOG_TOTAL, DOG_NEXT_LEVEL, true):
-			stop("8F:84E5 the dog's level-up not transcribed")
+			_level_up(false)
+
+
+## The level-up of the boy (8F:8310) or the dog (8F:84E5): tail_e/level_up.gd's readable routines run over this
+## memory (their chain is the mode host's, loaded at run time).
+func _level_up(boy: bool) -> void:
+	var level_up = load("res://engine/tail_e/level_up.gd").new()
+	level_up.adopt(self)
+	if boy:
+		level_up.boy_level_up()
+	else:
+		level_up.dog_level_up()
+	adopt(level_up)
 
 
 ## The 32-bit add and the threshold test of 8F:827A; true when the total reached the threshold.

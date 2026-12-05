@@ -200,13 +200,16 @@ func tile_shape_is_free(slot: int) -> bool:
 	return false
 
 
-## A contact effect is a named stop in the landed engine; ordinary contacts merely block the move.
+## A contact runs the touch effect 8F:B4DD (tail_c/touch_effect.gd, its halves 8F:B4E5 and 8F:B543) over this
+## memory; a contact of two entities without the contact bits changes nothing there. The routine's file extends
+## this chain, so it is loaded at run time.
 func touch_between(moving: int, other: int) -> void:
-	if _entity(moving, SLOT_TOUCH_FLAGS) & 0xC000:
-		stop("8F:B4E5 (touch effect) not transcribed")
+	if not (_entity(moving, SLOT_TOUCH_FLAGS) & 0xC000) and not (_entity(other, SLOT_TOUCH_FLAGS) & 0xC000):
 		return
-	if _entity(other, SLOT_TOUCH_FLAGS) & 0xC000:
-		stop("8F:B543 (touch effect) not transcribed")
+	var effect = load("res://engine/tail_c/touch_effect.gd").new()
+	effect.adopt(self)
+	effect.touch_effect(moving, other)
+	adopt(effect)
 
 
 ## Return false on contact. The already-overlapping case is free and does not emit a second contact.
