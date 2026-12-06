@@ -470,18 +470,54 @@ static func pass_record_step(h, record: int) -> bool:
 			steps.script_stop_and_restart(record)
 		0xC4C5:
 			steps.advance_effect_palette(record)
+		0xAB20:
+			carry = steps.record_projection(record)
+		0xAAF1:
+			carry = steps.script_start_projection(record)
+		0x9B27:
+			carry = steps.script_set_pair(record)
+		0x9B42:
+			steps.script_call_script(record)
+			carry = false
+		0x9B58:
+			carry = steps.script_release_and_end(record)
+		0x9B5C:
+			carry = steps.script_end(record)
+		0x9C86:
+			carry = steps.script_hurt_list(record)
+		0x9EA2:
+			carry = steps.script_unflag_list(record)
+		0x9F9B:
+			carry = steps.script_seat_words(record)
+		0xAC64:
+			carry = steps.script_collect_masks(record)
+		0xACBF:
+			carry = steps.script_seat_id_on_list(record)
+		0xC4DD:
+			carry = steps.walk_palette_record(record)
+		0xC539:
+			carry = steps.script_clear_table_word(record)
+		0xC54A:
+			carry = steps.script_restore_list_palettes(record)
 	h.adopt(steps)
 	return carry
 
 ## 91:9750's routines that other chains hold: the routine (bank $91) and the chain that reads it.
 const PASS_RECORD_STEP_CHAINS := {
-	0x9BAA: "res://engine/tail_d/script_commands.gd", 0x9B62: "res://engine/tail_d/script_commands.gd",
-	0x9F7D: "res://engine/tail_d/script_commands.gd", 0x99D8: "res://engine/tail_d/script_commands.gd",
-	0x9A94: "res://engine/tail_d/script_commands.gd", 0x9DFA: "res://engine/tail_d/script_commands.gd",
-	0x9C1A: "res://engine/tail_d/script_commands.gd", 0x99EC: "res://engine/tail_d/script_commands.gd",
-	0xAC38: "res://engine/tail_d/script_commands.gd", 0x9C3E: "res://engine/tail_d/script_commands.gd",
-	0x9E48: "res://engine/tail_d/script_commands.gd", 0x9B8B: "res://engine/tail_d/script_commands.gd",
+	0x9BAA: "res://engine/record_step/record_step.gd", 0x9B62: "res://engine/record_step/record_step.gd",
+	0x9F7D: "res://engine/record_step/record_step.gd", 0x99D8: "res://engine/record_step/record_step.gd",
+	0x9A94: "res://engine/record_step/record_step.gd", 0x9DFA: "res://engine/record_step/record_step.gd",
+	0x9C1A: "res://engine/record_step/record_step.gd", 0x99EC: "res://engine/record_step/record_step.gd",
+	0xAC38: "res://engine/record_step/record_step.gd", 0x9C3E: "res://engine/record_step/record_step.gd",
+	0x9E48: "res://engine/record_step/record_step.gd", 0x9B8B: "res://engine/record_step/record_step.gd",
 	0xC4C5: "res://engine/tail_g/object_status.gd", 0xC49D: "res://engine/tail_d/layer_scroll.gd",
+	0xAB20: "res://engine/record_step/record_step.gd", 0x9B27: "res://engine/record_step/record_step.gd",
+	0x9B42: "res://engine/record_step/record_step.gd", 0x9B58: "res://engine/record_step/record_step.gd",
+	0x9B5C: "res://engine/record_step/record_step.gd", 0x9C86: "res://engine/record_step/record_step.gd",
+	0x9EA2: "res://engine/record_step/record_step.gd", 0x9F9B: "res://engine/record_step/record_step.gd",
+	0xAC64: "res://engine/record_step/record_step.gd", 0xACBF: "res://engine/record_step/record_step.gd",
+	0xC4DD: "res://engine/tail_m/object_script_ops.gd", 0xC539: "res://engine/record_step/record_step.gd",
+	0xC54A: "res://engine/record_step/record_step.gd", 0xAAF1: "res://engine/record_step/record_step.gd",
 }
 
 

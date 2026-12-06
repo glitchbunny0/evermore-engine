@@ -7,7 +7,7 @@ the engine runs from YOUR OWN ROM (revision G; the shared known-revision
 gate refuses anything else).
 
 Cut from the development repository soe-port as one fresh root commit at
-eed856f09d3c40014a2de3677e05dbba705c12f4, by release/export.py (the export tool and its checks live in the
+7cf71d077641fe831a7bb92e84e2416d7fcb19f5, by release/export.py (the export tool and its checks live in the
 development repository, not here).
 
 ## Status at this commit
