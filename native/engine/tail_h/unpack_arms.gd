@@ -239,10 +239,10 @@ func unpack_run() -> void:
 			continue
 		if bit == 7:                              # 8C:9D16: the whole-word reference, then the walk's step
 			boot_word("reference_high", (word << 8) & 0xFF00)
-			boot_word("bits", (boot_read("bits") + 1) & 0xFFFF)
+			boot_word("bits", boot_read("bits") + 1)
 			_u_cursor = (_u_cursor + 1) & 0xFFFF
-			_u_token = ((boot_packed_word(_u_cursor) >> 1) & 0xFF) | boot_read("reference_high")
-			_u_cursor = (_u_cursor + 1) & 0xFFFF
+			_u_token = (boot_packed_word(_u_cursor) & 0xFF) | boot_read("reference_high")
+			_u_cursor = (_u_cursor + 2) & 0xFFFF   # 9D5B's INY and the tail 9D0C's: the walk reads one word further
 			boot_word("bits", boot_read("bits") & 7)
 			if _apply_token():
 				return

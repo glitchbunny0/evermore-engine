@@ -1,5 +1,5 @@
 ## tail_m/object_script_ops.gd — the object-script opcode entries of bank 90 and the palette-record walk
-## (mission port-236, tail M).
+## (missions port-236 tail M and port-243 EFFECT-B751).
 ##
 ## The object scripts' interpreter (90:80D2, objpass/objpass.gd run_scripts) hands every opcode byte to the
 ## word table at 90:8000; the interpreter's dispatch state at each table entry is A and X = the opcode times
@@ -8,10 +8,10 @@
 ## what the opcode does; the body is the object pass host's landed model of that entry (objpass/objpass.gd
 ## run_handler, which holds the per-entry arms), called with the entry's opcode. Where the landed set holds a
 ## shared readable routine the entry calls it directly (90:CEB5 fixed_palette_line_4, 90:CF5D
-## hub/party.gd load_palette_record); 90:CE38 and the 91:C4DD walk below are written here. The set's two
-## heads that cannot be exact on the recorded calls (90:87BF in this file and 8F:B597 in
-## melee_reach_entry.gd, both through the melee attack's effect arms outside the set) keep words-first docs
-## and no registry row.
+## hub/party.gd load_palette_record); 90:CE38 and the 91:C4DD walk below are written here. port-243
+## (EFFECT-B751) adds the family's remaining heads: the area step 90:87BF below, the melee-reach attack
+## 8F:B597 as this file's run_attack (its walk reaches the restart-animation effect arm 8F:B751 through
+## the object-bank model of that arm), and the bolt effect entry's arm 90:DFCC.
 ##
 ## Nothing here is wired into the playthrough; the recorded-call check drives these entries over the object
 ## pass host chain this file extends.
@@ -136,13 +136,77 @@ func no_operation_second(object: int) -> void:
 	run_handler(0x908790, 0x21, object, false)
 
 
-## The area-step entry of script opcode 0x47, head 90:87BF — deliberately NOT registered (the census must not
-## credit it): rare calls of the fixed sessions walk from the area's own step into the melee attack's effect
-## arms, routines outside this card's set whose entity model keeps named stops ("8F:B597 effect B751 not
-## transcribed", 3 of 487 rec/rZ calls; the trial-z2 receipt). The body is the object pass host's
-## handler_area_step.
+## The restart-animation arm 8F:B751 of the effect table (8F:B65F), run over the object-bank model
+## (leaves_b/effect_arms.gd hit_arm_restart_attacker_animation, composed onto this host: the model's reads
+## and stores travel in this host's tables). The entity chain's own walk (entity/b597.gd
+## run_effect_attack, outside this card's fence) stops on this arm; the melee attack this file
+## transcribes routes it here. Hands back the arm's carry: clear when the animation was restarted, set
+## otherwise.
+func effect_arm_restart_animation(attacker: int, target: int) -> bool:
+	var arm = load("res://engine/leaves_b/effect_arms.gd").new()
+	arm.adopt(self)
+	return arm.hit_arm_restart_attacker_animation(attacker, target)
+
+
+## 8F:B597 - the melee-reach attack of the entity in dp $4C: the attacker's type word picks its effect
+## index (the type table word at 8E:0030) into 7E:0E9C, and the walk the routine runs on into (8F:B5A3)
+## tries every entity on the active list (7E:3DDF) whose reach box the attack covers: the effect arm the
+## table at 8F:B65F names runs on the target — the entity model's six arms (8F:B67D, 8F:B691, 8F:B70B,
+## 8F:B72E, 8F:B788 running on into 8F:B790) and, for the arm this card transcribes onto the walk, the
+## restart-animation model above; an arm whose carry is clear (the effect took the target: the walk ends)
+## returns with the remaining targets unwalked. This override of the entity chain's run_attack
+## (entity/b597.gd's, whose walk stops on the arm this one covers) keeps every callee the landed model:
+## the reach test 8F:B5C6 (target_in_reach), the six arms, the restart arm.
+func run_attack(attacker: int) -> void:
+	var attacker_type := _entity(attacker, SLOT_TYPE)
+	_put_word(EFFECT_INDEX, rd16(TYPE_EFFECT + attacker_type))
+	_put_word(DP_ATTACK_Z, _w16(0x0280 - rd16(DP_ATTACK_Z)))
+	var side_mask := (_entity(attacker, SLOT_FLAGS_10) ^ 0x0004) & 0x0004
+	var list_mask := 0x5006 | (0x0020 if attacker < BOY_SLOT else 0)
+	var target := rd16(ACTIVE_LIST)
+	while target != 0:
+		if target_in_reach(attacker, target, side_mask, list_mask):
+			var effect := rom16(EFFECT_TABLE + rd16(EFFECT_INDEX))
+			var completed := false
+			match effect:
+				EFFECT_ENEMY_DAMAGE:
+					completed = apply_enemy_damage(attacker, target)
+				EFFECT_DAMAGE_BOY:
+					completed = apply_damage_effect(attacker, target, 0x8F9714)
+				EFFECT_DAMAGE_DOG:
+					completed = apply_damage_effect(attacker, target, 0x8F9787)
+				EFFECT_SHELL_HIT:
+					completed = apply_shell_hit(attacker, target)
+				EFFECT_STING:
+					completed = apply_sting_effect(attacker, target, true)
+				EFFECT_STING_UNGATED:
+					completed = apply_sting_effect(attacker, target, false)
+				0xB751:
+					completed = effect_arm_restart_animation(attacker, target)
+				_:
+					stop("8F:B597 effect %04X not transcribed" % effect)
+			if not completed:
+				return
+		target = _entity(target, SLOT_NEXT)
+
+
+## 90:87BF - script opcode 0x47, the area's own step: the two operand bytes plus the object's +$1C/+$1A
+## words become the probe's Y/X, its walk class word (+$18) the attack class, its low walk word (+$1E)
+## the attack Z, and the two bytes after the operands the reach half-sizes — then the melee-reach attack
+## of the entity in dp $4C runs over the box (8F:B597, this file's run_attack above). The body is the
+## object pass host's handler_area_step.
 func area_step(object: int) -> void:
 	run_handler(0x9087BF, 0x47, object, false)
+
+
+## 90:DFCC - the bolt effect entry's arm of the effect-arm table at 90:D98A (the effect scan 90:DE90 walks
+## it): the entry's life word +$24 counts down, and below zero the entry dies (the clear at 90:DE9E zeroes
+## its +$10 flags word); otherwise its start (+$14/+$16) and end (+$20/+$22) words less the camera words
+## ($59/$5B) land in the probe cells and the reach cells, its palette-line word (+$0C) with $30 becomes
+## the frame word at dp $06, and the bolt walk (91:CA79) draws the bolt a segment at a time. The body is
+## the object pass host's bolt_effect arm of that table.
+func bolt_effect_arm(entry: int) -> void:
+	bolt_effect(entry)
 
 
 ## 90:8832 - script opcode 0x49: the word after the opcode is a palette record; it loads into the fixed
